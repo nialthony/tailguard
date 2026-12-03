@@ -28,6 +28,17 @@
 
 ---
 
+## Live Solana Devnet Deployment (sBPFv3 Verified)
+
+The `tailguard_policy` Anchor program is deployed and verified live on **Solana Devnet** (compiled for sBPFv3):
+
+- **Program ID:** [`9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM`](https://solscan.io/account/9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM?cluster=devnet)
+- **Live `PolicyConfig` PDA:** [`3FpTn8cTXppyaGRHQSWcmm9DgsKxms5GzVaUk77cjdxH`](https://solscan.io/account/3FpTn8cTXppyaGRHQSWcmm9DgsKxms5GzVaUk77cjdxH?cluster=devnet)
+- **Verified `initialize_policy` Tx:** [`5Z82Bj6r...SQeisvY`](https://solscan.io/tx/5Z82Bj6ruNgQmgxGZz65WcPzv5pkB7UsMw3SAV3pD5arVkCbwCo2U94HrhAob8wZA152uwhKcAJ8ZkuMzSQeisvY?cluster=devnet)
+- **Verified `log_blocked_audit` Tx (`AuditReceipt` PDA `DZiEFAA9...XYZR`):** [`wh8hzWXD...aEsgzf`](https://solscan.io/tx/wh8hzWXDCyfkYziLNPXapDn3vVwxBFs7cVFoyWm61KMxMfGHSw3m8uwiKo8VBP97kTnMfPxPrYpNUYrQcaEsgzf?cluster=devnet)
+
+---
+
 ## Architecture
 
 ```text

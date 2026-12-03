@@ -1,6 +1,6 @@
 use anchor_lang::prelude::*;
 
-declare_id!("TGrd111111111111111111111111111111111111111");
+declare_id!("9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM");
 
 pub const SECONDS_PER_DAY: i64 = 86_400;
 

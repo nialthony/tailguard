@@ -6,10 +6,10 @@ resolution = true
 skip-lint = false
 
 [programs.devnet]
-tailguard_policy = "TGrd111111111111111111111111111111111111111"
+tailguard_policy = "9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM"
 
 [programs.localnet]
-tailguard_policy = "TGrd111111111111111111111111111111111111111"
+tailguard_policy = "9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM"
 
 [registry]
 url = "https://api.apr.dev"

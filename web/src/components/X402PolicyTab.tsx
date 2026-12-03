@@ -11,7 +11,7 @@ import {
 } from "@/lib/solanaWallet";
 
 const DEFAULT_TOKEN = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
-const DEFAULT_OWNER = "11111111111111111111111111111111";
+const DEFAULT_OWNER = "3TVp4pHfVzU8oapZUkVtmBhd2EVMjCTkeZ7MPkhH9VRB";
 
 export function X402PolicyTab() {
   const [token, setToken] = useState(DEFAULT_TOKEN);

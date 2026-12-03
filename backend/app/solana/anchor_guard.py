@@ -20,7 +20,7 @@ from solders.signature import Signature
 from app.config import settings
 from app.engine.forensics import ForensicDossier, PolicyThresholds, Verdict
 
-DEFAULT_PROGRAM_ID = "TGrd111111111111111111111111111111111111111"
+DEFAULT_PROGRAM_ID = "9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM"
 
 VERDICT_CODE_MAP = {
     Verdict.ALLOW: 0,
