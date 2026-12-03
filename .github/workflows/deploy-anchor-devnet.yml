@@ -12,15 +12,23 @@ on:
         type: boolean
         required: false
         default: true
+      skip_build_from_run_id:
+        description: "Optional previous run ID to reuse compiled sBPFv3 .so artifact"
+        required: false
+        default: ""
 
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Install Rust stable
+        if: ${{ inputs.skip_build_from_run_id == '' }}
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install Agave / Solana CLI (latest stable with sBPFv3)
@@ -28,20 +36,19 @@ jobs:
           sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
 
-      - name: Verify Solana & cargo-build-sbf versions
+      - name: Verify Solana CLI version
         run: |
           solana --version
-          cargo-build-sbf --version
+          cargo-build-sbf --version || true
 
       - name: Prepare deployer & program keypairs
         run: |
-          mkdir -p ~/.config/solana
+          mkdir -p ~/.config/solana anchor/target/deploy
           if [ -n "${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}" ]; then
             echo '${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}' > ~/.config/solana/id.json
             echo "Loaded deployer keypair from GitHub Secret."
           else
             solana-keygen new --outfile ~/.config/solana/id.json --no-bip39-passphrase --force --silent
-            echo "Generated ephemeral Devnet deployer keypair."
           fi
 
           if [ -n "${{ secrets.PROGRAM_KEYPAIR_JSON }}" ]; then
@@ -58,11 +65,19 @@ jobs:
           echo "Deployer: $DEPLOYER_PUBKEY"
           echo "Program ID: $PROGRAM_ID"
 
-          # Sync declare_id! with the generated program keypair before compiling
           sed -i "s/declare_id!(\"[^\"]*\")/declare_id!(\"$PROGRAM_ID\")/" anchor/programs/tailguard_policy/src/lib.rs
-          grep "declare_id!" anchor/programs/tailguard_policy/src/lib.rs
+
+      - name: Download prebuilt sBPFv3 artifact (fast path)
+        if: ${{ inputs.skip_build_from_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "${{ inputs.skip_build_from_run_id }}" -n tailguard-policy-sbpfv3 -D anchor/target/deploy
+          ls -lh anchor/target/deploy/tailguard_policy.so
+          readelf -h anchor/target/deploy/tailguard_policy.so | grep -E "Flags:|Machine:" || true
 
       - name: Build Anchor program targeting sBPFv3
+        if: ${{ inputs.skip_build_from_run_id == '' }}
         working-directory: anchor
         run: |
           cargo-build-sbf --manifest-path programs/tailguard_policy/Cargo.toml --sbf-out-dir target/deploy --arch v3
@@ -70,32 +85,26 @@ jobs:
           readelf -h target/deploy/tailguard_policy.so | grep -E "Flags:|Machine:" || true
 
       - name: Upload compiled sBPFv3 artifact
+        if: ${{ inputs.skip_build_from_run_id == '' }}
         uses: actions/upload-artifact@v4
         with:
           name: tailguard-policy-sbpfv3
           path: anchor/target/deploy/tailguard_policy.so
 
-      - name: Fund deployer & deploy to Solana Devnet
+      - name: Reclaim stale buffers & deploy via QUIC/TPU to Solana Devnet
         if: ${{ inputs.deploy }}
         run: |
           RPC_URL="${{ inputs.rpc_url }}"
           solana config set --url "$RPC_URL" --keypair ~/.config/solana/id.json
-          BAL=$(solana balance --lamports | awk '{print $1}')
-          echo "Initial balance (lamports): $BAL"
-
-          if [ "$BAL" -lt 2000000000 ]; then
-            echo "Requesting Devnet airdrop..."
-            for i in 1 2 3; do
-              solana airdrop 2 && break || sleep 5
-            done
-          fi
-
+          echo "Closing any stale buffers to reclaim rent SOL..."
+          solana program close --buffers || true
           solana balance
+
           solana program deploy anchor/target/deploy/tailguard_policy.so \
             --program-id anchor/program-keypair.json \
             --url "$RPC_URL" \
-            --max-sign-attempts 15 \
-            --use-rpc
+            --with-compute-unit-price 15000 \
+            --max-sign-attempts 30
 
           echo "============================================================"
           echo "DEPLOYED TAILGUARD_POLICY_PROGRAM_ID=$PROGRAM_ID"
