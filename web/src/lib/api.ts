@@ -76,6 +76,20 @@ export interface ForensicMetrics {
   holders_7d_delta_pct?: number | null;
 }
 
+export interface OHLCVCandle {
+  timestamp: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface HolderPoint {
+  date: string;
+  count: number;
+}
+
 export interface ForensicDossier {
   token_address: string;
   pool_address: string;
@@ -91,6 +105,8 @@ export interface ForensicDossier {
   flags: RiskFlag[];
   insider_dumpers: InsiderDumper[];
   metrics: ForensicMetrics;
+  ohlcv_1m?: OHLCVCandle[];
+  holders_7d?: HolderPoint[];
   mint_authority_active: boolean;
   freeze_authority_active: boolean;
   is_honeypot: string | boolean;
@@ -258,6 +274,19 @@ export interface WalletPnLResponse {
   receipt: RawDataReceipt;
 }
 
+export interface McpQueryResponse {
+  tool: string;
+  preset: string;
+  server_info?: Record<string, string>;
+  intent?: string;
+  query?: string;
+  code?: string;
+  result: {
+    content?: { type: string; text?: string }[];
+    [key: string]: unknown;
+  };
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -282,6 +311,11 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 export const tailguardApi = {
   health: () => apiFetch<HealthStatus>("/health"),
   mcpStatus: () => apiFetch<{ connected: boolean; tool_count: number; sample_tools?: string[]; server_info?: Record<string, string> }>("/api/v1/mcp/status"),
+  mcpQuery: (payload: { preset: string; query?: string }) =>
+    apiFetch<McpQueryResponse>("/api/v1/mcp/query", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   scoutFeed: (refresh = false, limit = 6) =>
     apiFetch<ScoutReport[]>(`/api/v1/scout/feed?refresh=${refresh}&limit=${limit}`),
   inspectToken: (payload: {

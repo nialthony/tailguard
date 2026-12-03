@@ -93,6 +93,14 @@ class KillSwitchRequest(BaseModel):
     active: bool
 
 
+class McpQueryRequest(BaseModel):
+    preset: str = Field(
+        default="sol_vs_gold",
+        description="Preset: sol_vs_gold | solana_ecosystem_top | search_docs",
+    )
+    query: str = ""
+
+
 class RedTeamRequest(BaseModel):
     scenario: str = Field(
         default="prompt_injection_rug",
@@ -122,9 +130,77 @@ async def health() -> dict[str, Any]:
     }
 
 
+MCP_PRESET_CODE: dict[str, tuple[str, str]] = {
+    "sol_vs_gold": (
+        "Compare SOL and Jupiter against tokenized gold benchmarks via CoinGecko MCP",
+        """async function run(client) {
+  const data = await client.simple.price.get({
+    vs_currencies: 'usd',
+    ids: 'solana,jupiter-exchange-solana,pax-gold,tether-gold',
+    include_24hr_change: true,
+    include_market_cap: true
+  });
+  return data;
+}""",
+    ),
+    "solana_ecosystem_top": (
+        "Fetch top Solana ecosystem assets by 24h volume via CoinGecko MCP",
+        """async function run(client) {
+  const rows = await client.coins.markets.get({
+    vs_currency: 'usd',
+    category: 'solana-ecosystem',
+    order: 'volume_desc',
+    per_page: 6,
+    page: 1
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    symbol: r.symbol,
+    price_usd: r.current_price,
+    change_24h_pct: r.price_change_percentage_24h,
+    volume_24h_usd: r.total_volume
+  }));
+}""",
+    ),
+}
+
+
 @app.get("/api/v1/mcp/status")
 async def mcp_status() -> dict[str, Any]:
     return await scout.refresh_mcp_status()
+
+
+@app.post("/api/v1/mcp/query")
+async def mcp_query(req: McpQueryRequest) -> dict[str, Any]:
+    """Executes a live read-only tool call against CoinGecko's Remote MCP Server."""
+    try:
+        if req.preset == "search_docs":
+            q = req.query.strip() or "solana onchain top traders wallet pnl"
+            result = await scout.mcp.call_tool(
+                "search_docs",
+                {"query": q, "language": "typescript", "detail": "default"},
+            )
+            return {
+                "tool": "search_docs",
+                "preset": req.preset,
+                "server_info": scout.mcp.server_info,
+                "query": q,
+                "result": result,
+            }
+
+        preset_entry = MCP_PRESET_CODE.get(req.preset) or MCP_PRESET_CODE["sol_vs_gold"]
+        intent, code = preset_entry
+        result = await scout.mcp.call_tool("execute", {"code": code, "intent": intent})
+        return {
+            "tool": "execute",
+            "preset": req.preset,
+            "server_info": scout.mcp.server_info,
+            "intent": intent,
+            "code": code,
+            "result": result,
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"CoinGecko MCP call failed: {exc}") from exc
 
 
 @app.get("/api/v1/scout/feed", response_model=list[ScoutReport])

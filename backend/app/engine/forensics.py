@@ -96,6 +96,11 @@ class ForensicMetrics(BaseModel):
     holders_7d_delta_pct: float | None = None
 
 
+class HolderPoint(BaseModel):
+    date: str
+    count: int
+
+
 class ForensicDossier(BaseModel):
     """Immutable deterministic forensic verdict grounded in raw CoinGecko Analyst data."""
 
@@ -113,6 +118,8 @@ class ForensicDossier(BaseModel):
     flags: list[RiskFlag] = Field(default_factory=list)
     insider_dumpers: list[InsiderDumper] = Field(default_factory=list)
     metrics: ForensicMetrics
+    ohlcv_1m: list[OHLCVCandle] = Field(default_factory=list)
+    holders_7d: list[HolderPoint] = Field(default_factory=list)
     mint_authority_active: bool = False
     freeze_authority_active: bool = False
     is_honeypot: str | bool = "unknown"
@@ -477,6 +484,11 @@ class ForensicsEngine:
             holders_7d_delta_pct=holders_delta_pct,
         )
 
+        ordered_ohlcv = sorted(ohlcv_1m, key=lambda c: c.timestamp)[-24:]
+        ordered_holders = [
+            HolderPoint(date=str(dt), count=cnt) for dt, cnt in (holders_chart or [])
+        ][-14:]
+
         dossier = ForensicDossier(
             token_address=token_info.address or pool.base_token_address,
             pool_address=pool.pool_address,
@@ -492,6 +504,8 @@ class ForensicsEngine:
             flags=flags,
             insider_dumpers=insider_dumpers,
             metrics=metrics,
+            ohlcv_1m=ordered_ohlcv,
+            holders_7d=ordered_holders,
             mint_authority_active=mint_active,
             freeze_authority_active=freeze_active,
             is_honeypot=token_info.is_honeypot,

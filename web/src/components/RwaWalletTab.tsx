@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { RefreshIcon } from "@/components/Icons";
+import { McpConsoleCard } from "@/components/McpConsoleCard";
 import {
   fmtUsd,
   RawDataReceipt,
@@ -370,6 +371,8 @@ export function RwaWalletTab({
           )}
         </section>
       </div>
+      {/* Section 3: Live CoinGecko Remote MCP Execution Console */}
+      <McpConsoleCard />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ForensicCharts } from "@/components/ForensicCharts";
 import {
   ChevronDownIcon,
   ExternalLinkIcon,
@@ -804,6 +805,15 @@ export default function TailGuardApp() {
                         Hedge plan: <span className="text-[#CBD5E1]">{selected.hedge.rationale}</span>
                       </p>
                     </div>
+
+                    {/* 1-Minute OHLCV & 7-Day Holders Charts (CoinGecko Analyst+) */}
+                    <ForensicCharts
+                      symbol={d.symbol}
+                      ohlcv={d.ohlcv_1m || []}
+                      holders={d.holders_7d || []}
+                      volatilityPct={d.metrics.ohlcv_1m_volatility_pct}
+                      holdersDeltaPct={d.metrics.holders_7d_delta_pct}
+                    />
 
                     {/* Forensic Telemetry Table */}
                     <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
