@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <title>TailGuard Master Brand Identity System</title>
+  <defs>
+    <linearGradient id="c3_top" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00FFA3" />
+      <stop offset="100%" stop-color="#03E1FF" />
+    </linearGradient>
+    <linearGradient id="c3_mid" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14F195" />
+      <stop offset="100%" stop-color="#9945FF" />
+    </linearGradient>
+    <linearGradient id="c3_bot" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#9945FF" />
+      <stop offset="100%" stop-color="#7928CA" />
+    </linearGradient>
+    <linearGradient id="c3_plat" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+  </defs>
+  <defs>
+    <linearGradient id="c3_top_lt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00D284" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+    <linearGradient id="c3_mid_lt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+    <linearGradient id="c3_bot_lt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="100%" stop-color="#581C87" />
+    </linearGradient>
+    <linearGradient id="c3_armor_lt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+  </defs>
+  <defs>
+    <radialGradient id="heroGlow" cx="25%" cy="30%" r="60%">
+      <stop offset="0%" stop-color="#141926" />
+      <stop offset="100%" stop-color="#08090D" />
+    </radialGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="#08090D" />
+
+  <!-- TOP HEADER -->
+  <g transform="translate(100, 70)">
+    <text x="0" y="32" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="14" font-weight="700" fill="#00FFA3" letter-spacing="4">OFFICIAL HACKATHON BRAND IDENTITY</text>
+    <text x="0" y="80" font-family="'DejaVu Sans', -apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="48" font-weight="800" fill="#FFFFFF">Tail<tspan fill="#14F195">Guard</tspan></text>
+    <text x="290" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="18" font-weight="400" fill="#717A8C">|   CoinGecko × Solana Hackathon: Long-Tail Track</text>
+  </g>
+
+  <!-- HERO PANEL: PRIMARY HORIZONTAL LOCKUP (DARK) -->
+  <g transform="translate(100, 180)">
+    <rect width="1080" height="420" rx="16" fill="url(#heroGlow)" stroke="#1F2533" stroke-width="1.5" />
+    <g transform="translate(110, 80) scale(0.60)">
+      <g transform="translate(0, 0)">
+        <g id="tailguard-symbol">
+    <path d="M 246 64 L 132 144 L 132 292 C 132 356 182 414 246 444 Z" fill="url(#c3_plat)" />
+    <path d="M 266 64 L 380 144 L 316 190 L 266 154 Z" fill="url(#c3_top)" />
+    <path d="M 266 174 L 348 232 L 296 270 L 266 248 Z" fill="url(#c3_mid)" />
+    <path d="M 266 268 L 326 312 C 366 342 418 358 456 340 C 416 384 340 398 266 358 Z" fill="url(#c3_bot)" />
+    <polygon points="256,42 268,54 256,66 244,54" fill="#00FFA3" />
+  </g>
+
+      </g>
+      <g transform="translate(480, 100)">
+        <text x="0" y="160" font-family="'DejaVu Sans', -apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="140" font-weight="700" fill="#FFFFFF" letter-spacing="-1.5">Tail<tspan fill="#14F195">Guard</tspan></text>
+        <text x="4" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="18" font-weight="600" fill="#717A8C" letter-spacing="4">COINGECKO × SOLANA HACKATHON</text>
+      </g>
+    </g>
+    <text x="50" y="380" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="600" fill="#00FFA3">PRIMARY HORIZONTAL COMBINATION MARK (DARK THEME)</text>
+  </g>
+
+  <!-- APP ICON HERO PANEL -->
+  <g transform="translate(1220, 180)">
+    <rect width="600" height="420" rx="16" fill="#121620" stroke="#1F2533" stroke-width="1.5" />
+    <g transform="translate(165, 45) scale(0.52)">
+      <rect width="512" height="512" rx="112" fill="#08090D" stroke="#1F2533" stroke-width="2" />
+      <g transform="translate(68, 64) scale(0.72)">
+        <g id="tailguard-symbol">
+    <path d="M 246 64 L 132 144 L 132 292 C 132 356 182 414 246 444 Z" fill="url(#c3_plat)" />
+    <path d="M 266 64 L 380 144 L 316 190 L 266 154 Z" fill="url(#c3_top)" />
+    <path d="M 266 174 L 348 232 L 296 270 L 266 248 Z" fill="url(#c3_mid)" />
+    <path d="M 266 268 L 326 312 C 366 342 418 358 456 340 C 416 384 340 398 266 358 Z" fill="url(#c3_bot)" />
+    <polygon points="256,42 268,54 256,66 244,54" fill="#00FFA3" />
+  </g>
+
+      </g>
+    </g>
+    <text x="300" y="355" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">dApp Master Icon (1:1)</text>
+    <text x="300" y="380" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="13" fill="#717A8C" text-anchor="middle">Adaptive Squircle Safe Area • 512px to 16px</text>
+  </g>
+
+  <!-- BOTTOM ROW: 3 PANELS -->
+  
+  <!-- Panel 1: Light Theme Inversion -->
+  <g transform="translate(100, 640)">
+    <rect width="520" height="360" rx="14" fill="#FFFFFF" />
+    <g transform="translate(40, 85) scale(0.38)">
+      <g transform="translate(0, 0)">
+        <g id="tailguard-symbol">
+    <path d="M 246 64 L 132 144 L 132 292 C 132 356 182 414 246 444 Z" fill="url(#c3_armor_lt)" />
+    <path d="M 266 64 L 380 144 L 316 190 L 266 154 Z" fill="url(#c3_top_lt)" />
+    <path d="M 266 174 L 348 232 L 296 270 L 266 248 Z" fill="url(#c3_mid_lt)" />
+    <path d="M 266 268 L 326 312 C 366 342 418 358 456 340 C 416 384 340 398 266 358 Z" fill="url(#c3_bot_lt)" />
+    <polygon points="256,42 268,54 256,66 244,54" fill="#00D284" />
+  </g>
+
+      </g>
+      <g transform="translate(480, 100)">
+        <text x="0" y="160" font-family="'DejaVu Sans', sans-serif" font-size="140" font-weight="700" fill="#0F172A" letter-spacing="-1.5">Tail<tspan fill="#059669">Guard</tspan></text>
+        <text x="4" y="212" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="18" font-weight="600" fill="#64748B" letter-spacing="4">COINGECKO × SOLANA HACKATHON</text>
+      </g>
+    </g>
+    <text x="40" y="320" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700" fill="#0F172A">LIGHT THEME INVERSION</text>
+    <text x="40" y="338" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#64748B">Inverted for pitch slide decks, whitepaper, light dApp mode</text>
+  </g>
+
+  <!-- Panel 2: Stacked & Monochrome Form -->
+  <g transform="translate(660, 640)">
+    <rect width="520" height="360" rx="14" fill="#121620" stroke="#1F2533" stroke-width="1" />
+    <g transform="translate(145, 18) scale(0.38)">
+      <g transform="translate(206, 30) scale(0.76)">
+        <g id="tailguard-symbol">
+    <path d="M 246 64 L 132 144 L 132 292 C 132 356 182 414 246 444 Z" fill="#FFFFFF" />
+    <path d="M 266 64 L 380 144 L 316 190 L 266 154 Z" fill="#FFFFFF" />
+    <path d="M 266 174 L 348 232 L 296 270 L 266 248 Z" fill="#FFFFFF" />
+    <path d="M 266 268 L 326 312 C 366 342 418 358 456 340 C 416 384 340 398 266 358 Z" fill="#FFFFFF" />
+    <polygon points="256,42 268,54 256,66 244,54" fill="#FFFFFF" />
+  </g>
+
+      </g>
+      <g transform="translate(145, 450)">
+        <text x="0" y="120" font-family="'DejaVu Sans', sans-serif" font-size="105" font-weight="700" fill="#FFFFFF" letter-spacing="-1.5">Tail<tspan fill="#FFFFFF">Guard</tspan></text>
+      </g>
+    </g>
+    <text x="40" y="320" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700" fill="#00FFA3">MONOCHROME &amp; STACKED LOCKUP</text>
+    <text x="40" y="338" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11" fill="#717A8C">Single-color white for laser engraving, merch, terminal CLI</text>
+  </g>
+
+  <!-- Panel 3: Color Palette & Hackathon Alignment -->
+  <g transform="translate(1220, 640)">
+    <rect width="600" height="360" rx="14" fill="#121620" stroke="#1F2533" stroke-width="1" />
+    <text x="40" y="45" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="14" font-weight="700" fill="#00FFA3">CORE PALETTE &amp; TOKENS</text>
+
+    <!-- Swatches -->
+    <g transform="translate(40, 70)">
+      <rect x="0" y="0" width="75" height="100" rx="6" fill="#08090D" stroke="#1F2533" stroke-width="1" />
+      <text x="37" y="120" font-family="'DejaVu Sans Mono', monospace" font-size="10" fill="#FFFFFF" text-anchor="middle">#08090D</text>
+      <text x="37" y="134" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9" fill="#717A8C" text-anchor="middle">Obsidian</text>
+
+      <rect x="90" y="0" width="75" height="100" rx="6" fill="#121620" stroke="#1F2533" stroke-width="1" />
+      <text x="127" y="120" font-family="'DejaVu Sans Mono', monospace" font-size="10" fill="#FFFFFF" text-anchor="middle">#121620</text>
+      <text x="127" y="134" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9" fill="#717A8C" text-anchor="middle">Surface</text>
+
+      <rect x="180" y="0" width="75" height="100" rx="6" fill="#14F195" />
+      <text x="217" y="120" font-family="'DejaVu Sans Mono', monospace" font-size="10" fill="#14F195" text-anchor="middle">#14F195</text>
+      <text x="217" y="134" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9" fill="#717A8C" text-anchor="middle">Emerald</text>
+
+      <rect x="270" y="0" width="75" height="100" rx="6" fill="#00FFA3" />
+      <text x="307" y="120" font-family="'DejaVu Sans Mono', monospace" font-size="10" fill="#00FFA3" text-anchor="middle">#00FFA3</text>
+      <text x="307" y="134" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9" fill="#717A8C" text-anchor="middle">Cyan</text>
+
+      <rect x="360" y="0" width="75" height="100" rx="6" fill="#9945FF" />
+      <text x="397" y="120" font-family="'DejaVu Sans Mono', monospace" font-size="10" fill="#9945FF" text-anchor="middle">#9945FF</text>
+      <text x="397" y="134" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9" fill="#717A8C" text-anchor="middle">Purple</text>
+
+      <rect x="450" y="0" width="75" height="100" rx="6" fill="#FFFFFF" />
+      <text x="487" y="120" font-family="'DejaVu Sans Mono', monospace" font-size="10" fill="#FFFFFF" text-anchor="middle">#FFFFFF</text>
+      <text x="487" y="134" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="9" fill="#717A8C" text-anchor="middle">Platinum</text>
+    </g>
+
+    <line x1="40" y1="230" x2="560" y2="230" stroke="#1F2533" stroke-width="1" />
+
+    <text x="40" y="260" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">HACKATHON STRATEGIC ALIGNMENT</text>
+    <text x="40" y="285" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#717A8C">• <tspan font-weight="600" fill="#FFFFFF">Solana Architecture:</tspan> 3-tier velocity facets honors Solana speed DNA.</text>
+    <text x="40" y="308" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#717A8C">• <tspan font-weight="600" fill="#FFFFFF">Long-Tail Track:</tspan> Aerodynamic tail fin specifically represents long-tail security.</text>
+    <text x="40" y="331" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="12" fill="#717A8C">• <tspan font-weight="600" fill="#FFFFFF">Tier-1 Institutional Feel:</tspan> Minimalist, sovereign, high-trust appearance.</text>
+  </g>
+</svg>

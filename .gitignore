@@ -1,0 +1,37 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Next.js
+node_modules/
+web/.next/
+web/out/
+.turbo/
+
+# Solana / Anchor
+anchor/target/
+anchor/.anchor/
+anchor/test-ledger/
+**/*keypair*.json
+!**/idl/*.json
+
+# Local data / logs / scratch
+data/
+logs/
+*.log
+.DS_Store
+Thumbs.db

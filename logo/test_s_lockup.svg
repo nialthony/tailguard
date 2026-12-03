@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800">
+  <defs>
+  <linearGradient id="c3_top" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#00FFA3" />
+    <stop offset="100%" stop-color="#03E1FF" />
+  </linearGradient>
+  <linearGradient id="c3_mid" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#14F195" />
+    <stop offset="100%" stop-color="#9945FF" />
+  </linearGradient>
+  <linearGradient id="c3_bot" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#9945FF" />
+    <stop offset="100%" stop-color="#7928CA" />
+  </linearGradient>
+  <linearGradient id="c3_plat" x1="0%" y1="0%" x2="100%" y2="100%">
+    <stop offset="0%" stop-color="#FFFFFF" />
+    <stop offset="100%" stop-color="#CBD5E1" />
+  </linearGradient>
+</defs>
+  <rect width="800" height="800" fill="#08090D" />
+  <!-- Centered Symbol -->
+  <g transform="translate(206, 70) scale(0.76)">
+    <g id="tailguard-c3">
+  <!-- Left Solid Platinum Armor Flank -->
+  <path d="M 246 64 L 132 144 L 132 292 C 132 356 182 414 246 444 Z" fill="url(#c3_plat)" />
+  <!-- Tier 1 (Cyan Velocity Facet) -->
+  <path d="M 266 64 L 380 144 L 316 190 L 266 154 Z" fill="url(#c3_top)" />
+  <!-- Tier 2 (Emerald-to-Purple Facet) -->
+  <path d="M 266 174 L 348 232 L 296 270 L 266 248 Z" fill="url(#c3_mid)" />
+  <!-- Tier 3 (Long-Tail Aerodynamic Trailing Fin) -->
+  <path d="M 266 268 L 326 312 C 366 342 418 358 456 340 C 416 384 340 398 266 358 Z" fill="url(#c3_bot)" />
+  <!-- Apex Diamond Core -->
+  <polygon points="256,42 268,54 256,66 244,54" fill="#00FFA3" />
+</g>
+  </g>
+  <!-- Centered Typography -->
+  <g transform="translate(145, 490)">
+    <text x="0" y="120" font-family="'DejaVu Sans', -apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="105" font-weight="700" fill="#FFFFFF" letter-spacing="-1.5">Tail<tspan fill="#14F195">Guard</tspan></text>
+    <text x="255" y="165" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="14" font-weight="600" fill="#717A8C" text-anchor="middle" letter-spacing="4">LONG-TAIL LIQUIDITY SECURITY</text>
+  </g>
+</svg>

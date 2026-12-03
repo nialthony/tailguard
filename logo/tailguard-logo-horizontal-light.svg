@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400">
+  <title>TailGuard Horizontal Combination Logo</title>
+  <defs>
+    <linearGradient id="c3_top_lt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00D284" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+    <linearGradient id="c3_mid_lt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+    <linearGradient id="c3_bot_lt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="100%" stop-color="#581C87" />
+    </linearGradient>
+    <linearGradient id="c3_armor_lt" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="400" fill="#FFFFFF" />
+  <g transform="translate(60, 48) scale(0.60)">
+    <g id="tailguard-symbol">
+    <path d="M 246 64 L 132 144 L 132 292 C 132 356 182 414 246 444 Z" fill="url(#c3_armor_lt)" />
+    <path d="M 266 64 L 380 144 L 316 190 L 266 154 Z" fill="url(#c3_top_lt)" />
+    <path d="M 266 174 L 348 232 L 296 270 L 266 248 Z" fill="url(#c3_mid_lt)" />
+    <path d="M 266 268 L 326 312 C 366 342 418 358 456 340 C 416 384 340 398 266 358 Z" fill="url(#c3_bot_lt)" />
+    <polygon points="256,42 268,54 256,66 244,54" fill="#00D284" />
+  </g>
+
+  </g>
+  <g transform="translate(360, 80)">
+    <text x="0" y="160" font-family="'DejaVu Sans', -apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="130" font-weight="700" fill="#0F172A" letter-spacing="-1.5">Tail<tspan fill="#059669">Guard</tspan></text>
+    <text x="4" y="210" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="16" font-weight="600" fill="#64748B" letter-spacing="4">COINGECKO × SOLANA HACKATHON</text>
+  </g>
+</svg>

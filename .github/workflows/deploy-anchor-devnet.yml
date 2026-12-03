@@ -1,0 +1,103 @@
+name: Build & Deploy Anchor PolicyGuard (Solana Devnet sBPFv3)
+
+on:
+  workflow_dispatch:
+    inputs:
+      rpc_url:
+        description: "Solana Devnet RPC URL"
+        required: false
+        default: "https://api.devnet.solana.com"
+      deploy:
+        description: "Deploy to Solana Devnet after sBPFv3 build"
+        type: boolean
+        required: false
+        default: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-action@stable
+
+      - name: Install Agave / Solana CLI (latest stable with sBPFv3)
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+
+      - name: Verify Solana & cargo-build-sbf versions
+        run: |
+          solana --version
+          cargo-build-sbf --version
+
+      - name: Prepare deployer & program keypairs
+        run: |
+          mkdir -p ~/.config/solana
+          if [ -n "${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}" ]; then
+            echo '${{ secrets.DEVNET_DEPLOYER_KEYPAIR }}' > ~/.config/solana/id.json
+            echo "Loaded deployer keypair from GitHub Secret."
+          else
+            solana-keygen new --outfile ~/.config/solana/id.json --no-bip39-passphrase --force --silent
+            echo "Generated ephemeral Devnet deployer keypair."
+          fi
+
+          if [ -n "${{ secrets.PROGRAM_KEYPAIR_JSON }}" ]; then
+            echo '${{ secrets.PROGRAM_KEYPAIR_JSON }}' > anchor/program-keypair.json
+            echo "Loaded program keypair from GitHub Secret."
+          else
+            solana-keygen new --outfile anchor/program-keypair.json --no-bip39-passphrase --force --silent
+          fi
+
+          PROGRAM_ID=$(solana-keygen pubkey anchor/program-keypair.json)
+          DEPLOYER_PUBKEY=$(solana-keygen pubkey ~/.config/solana/id.json)
+          echo "PROGRAM_ID=$PROGRAM_ID" >> "$GITHUB_ENV"
+          echo "DEPLOYER_PUBKEY=$DEPLOYER_PUBKEY" >> "$GITHUB_ENV"
+          echo "Deployer: $DEPLOYER_PUBKEY"
+          echo "Program ID: $PROGRAM_ID"
+
+          # Sync declare_id! with the generated program keypair before compiling
+          sed -i "s/declare_id!(\"[^\"]*\")/declare_id!(\"$PROGRAM_ID\")/" anchor/programs/tailguard_policy/src/lib.rs
+          grep "declare_id!" anchor/programs/tailguard_policy/src/lib.rs
+
+      - name: Build Anchor program targeting sBPFv3
+        working-directory: anchor
+        run: |
+          cargo-build-sbf --manifest-path programs/tailguard_policy/Cargo.toml --sbf-out-dir target/deploy --arch v3
+          ls -lh target/deploy/tailguard_policy.so
+          readelf -h target/deploy/tailguard_policy.so | grep -E "Flags:|Machine:" || true
+
+      - name: Upload compiled sBPFv3 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tailguard-policy-sbpfv3
+          path: anchor/target/deploy/tailguard_policy.so
+
+      - name: Fund deployer & deploy to Solana Devnet
+        if: ${{ inputs.deploy }}
+        run: |
+          RPC_URL="${{ inputs.rpc_url }}"
+          solana config set --url "$RPC_URL" --keypair ~/.config/solana/id.json
+          BAL=$(solana balance --lamports | awk '{print $1}')
+          echo "Initial balance (lamports): $BAL"
+
+          if [ "$BAL" -lt 2000000000 ]; then
+            echo "Requesting Devnet airdrop..."
+            for i in 1 2 3; do
+              solana airdrop 2 && break || sleep 5
+            done
+          fi
+
+          solana balance
+          solana program deploy anchor/target/deploy/tailguard_policy.so \
+            --program-id anchor/program-keypair.json \
+            --url "$RPC_URL" \
+            --max-sign-attempts 15 \
+            --use-rpc
+
+          echo "============================================================"
+          echo "DEPLOYED TAILGUARD_POLICY_PROGRAM_ID=$PROGRAM_ID"
+          echo "Solscan Devnet: https://solscan.io/account/$PROGRAM_ID?cluster=devnet"
+          echo "============================================================"

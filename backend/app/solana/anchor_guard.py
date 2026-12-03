@@ -1,0 +1,291 @@
+"""Python bridge to the TailGuard Anchor PolicyGuard program using `solders`."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import struct
+from typing import Any
+
+import httpx
+from pydantic import BaseModel
+from solders.instruction import AccountMeta, Instruction
+from solders.message import MessageV0
+from solders.pubkey import Pubkey
+from solders.system_program import ID as SYSTEM_PROGRAM_ID
+from solders.transaction import VersionedTransaction
+from solders.hash import Hash
+from solders.signature import Signature
+
+from app.config import settings
+from app.engine.forensics import ForensicDossier, PolicyThresholds, Verdict
+
+DEFAULT_PROGRAM_ID = "TGrd111111111111111111111111111111111111111"
+
+VERDICT_CODE_MAP = {
+    Verdict.ALLOW: 0,
+    Verdict.CAUTION: 1,
+    Verdict.BLOCK: 2,
+}
+
+
+def anchor_discriminator(ix_name: str) -> bytes:
+    """Standard Anchor 8-byte instruction discriminator: sha256('global:<ix_name>')[:8]."""
+    return hashlib.sha256(f"global:{ix_name}".encode("utf-8")).digest()[:8]
+
+
+class AnchorPolicyState(BaseModel):
+    program_id: str
+    owner: str
+    policy_pda: str
+    onchain_exists: bool = False
+    cluster: str = "devnet"
+    agent_signer: str | None = None
+    max_trade_usd: float | None = None
+    daily_spend_cap_usd: float | None = None
+    daily_spent_usd: float | None = None
+    min_liquidity_usd: float | None = None
+    max_top10_pct: float | None = None
+    kill_switch: bool | None = None
+    total_audits: int = 0
+    total_blocks: int = 0
+
+
+class UnsignedAnchorTx(BaseModel):
+    instruction: str
+    program_id: str
+    policy_pda: str
+    receipt_pda: str | None = None
+    transaction_base64: str
+    cluster: str
+
+
+class AnchorPolicyClient:
+    """Derives PDAs, reads onchain PolicyConfig accounts, and builds unsigned Anchor txs."""
+
+    def __init__(
+        self,
+        program_id: str | None = None,
+        rpc_url: str | None = None,
+        cluster: str | None = None,
+    ) -> None:
+        raw_id = (program_id or settings.tailguard_policy_program_id or DEFAULT_PROGRAM_ID).strip()
+        self.program_id = Pubkey.from_string(raw_id)
+        self.rpc_url = rpc_url or settings.solana_rpc_url
+        self.cluster = cluster or settings.solana_cluster
+
+    def derive_policy_pda(self, owner: str) -> tuple[Pubkey, int]:
+        owner_pk = Pubkey.from_string(owner)
+        return Pubkey.find_program_address([b"policy", bytes(owner_pk)], self.program_id)
+
+    def derive_receipt_pda(self, policy_pda: Pubkey, dossier_hash_hex: str) -> tuple[Pubkey, int]:
+        hash_bytes = hashlib.sha256(dossier_hash_hex.encode("utf-8")).digest()
+        return Pubkey.find_program_address(
+            [b"receipt", bytes(policy_pda), hash_bytes[:16]],
+            self.program_id,
+        )
+
+    async def _rpc(self, method: str, params: list[Any]) -> dict[str, Any]:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(12.0)) as client:
+            resp = await client.post(
+                self.rpc_url,
+                json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+            )
+            resp.raise_for_status()
+            return resp.json()
+
+    async def get_recent_blockhash(self) -> Hash:
+        data = await self._rpc("getLatestBlockhash", [{"commitment": "confirmed"}])
+        bh = ((data.get("result") or {}).get("value") or {}).get("blockhash")
+        if not bh:
+            return Hash.default()
+        return Hash.from_string(bh)
+
+    async def fetch_policy_state(self, owner: str) -> AnchorPolicyState:
+        pda, _ = self.derive_policy_pda(owner)
+        base = AnchorPolicyState(
+            program_id=str(self.program_id),
+            owner=owner,
+            policy_pda=str(pda),
+            cluster=self.cluster,
+        )
+        try:
+            res = await self._rpc(
+                "getAccountInfo",
+                [str(pda), {"encoding": "base64", "commitment": "confirmed"}],
+            )
+            val = (res.get("result") or {}).get("value")
+            if not val or not val.get("data"):
+                return base
+            raw = base64.b64decode(val["data"][0])
+            # 8-byte Anchor discriminator + PolicyConfig layout
+            if len(raw) < 8 + 32 + 32 + 8 * 4 + 8 + 2 + 1 + 8 + 8 + 1:
+                return base
+            offset = 8
+            owner_bytes = raw[offset : offset + 32]
+            offset += 32
+            agent_bytes = raw[offset : offset + 32]
+            offset += 32
+            (
+                max_trade_cents,
+                daily_cap_cents,
+                daily_spent_cents,
+                _last_reset_day,
+                min_liq_usd,
+                max_top10_bps,
+                kill_switch,
+                total_audits,
+                total_blocks,
+            ) = struct.unpack_from("<QQQqQHBQQ", raw, offset)
+            return AnchorPolicyState(
+                program_id=str(self.program_id),
+                owner=str(Pubkey.from_bytes(owner_bytes)),
+                policy_pda=str(pda),
+                onchain_exists=True,
+                cluster=self.cluster,
+                agent_signer=str(Pubkey.from_bytes(agent_bytes)),
+                max_trade_usd=round(max_trade_cents / 100.0, 2),
+                daily_spend_cap_usd=round(daily_cap_cents / 100.0, 2),
+                daily_spent_usd=round(daily_spent_cents / 100.0, 2),
+                min_liquidity_usd=float(min_liq_usd),
+                max_top10_pct=round(max_top10_bps / 100.0, 2),
+                kill_switch=bool(kill_switch),
+                total_audits=total_audits,
+                total_blocks=total_blocks,
+            )
+        except Exception:
+            return base
+
+    async def build_initialize_policy_tx(
+        self,
+        owner: str,
+        policy: PolicyThresholds,
+        agent_signer: str | None = None,
+    ) -> UnsignedAnchorTx:
+        owner_pk = Pubkey.from_string(owner)
+        agent_pk = Pubkey.from_string(agent_signer or owner)
+        policy_pda, _ = self.derive_policy_pda(owner)
+
+        ix_data = (
+            anchor_discriminator("initialize_policy")
+            + bytes(agent_pk)
+            + struct.pack(
+                "<QQQH",
+                int(round(policy.max_trade_size_usd * 100)),
+                int(round(policy.daily_spend_cap_usd * 100)),
+                int(round(policy.min_liquidity_usd)),
+                int(round(policy.max_top10_non_lp_pct * 100)),
+            )
+        )
+        ix = Instruction(
+            program_id=self.program_id,
+            accounts=[
+                AccountMeta(pubkey=owner_pk, is_signer=True, is_writable=True),
+                AccountMeta(pubkey=policy_pda, is_signer=False, is_writable=True),
+                AccountMeta(pubkey=SYSTEM_PROGRAM_ID, is_signer=False, is_writable=False),
+            ],
+            data=ix_data,
+        )
+        bh = await self.get_recent_blockhash()
+        msg = MessageV0.try_compile(owner_pk, [ix], [], bh)
+        tx = VersionedTransaction.populate(msg, [Signature.default()])  # unsigned placeholder sig
+        return UnsignedAnchorTx(
+            instruction="initialize_policy",
+            program_id=str(self.program_id),
+            policy_pda=str(policy_pda),
+            transaction_base64=base64.b64encode(bytes(tx)).decode("ascii"),
+            cluster=self.cluster,
+        )
+
+    async def build_set_kill_switch_tx(
+        self,
+        owner: str,
+        active: bool,
+    ) -> UnsignedAnchorTx:
+        owner_pk = Pubkey.from_string(owner)
+        policy_pda, _ = self.derive_policy_pda(owner)
+        ix_data = anchor_discriminator("set_kill_switch") + struct.pack("<?", bool(active))
+        ix = Instruction(
+            program_id=self.program_id,
+            accounts=[
+                AccountMeta(pubkey=owner_pk, is_signer=True, is_writable=False),
+                AccountMeta(pubkey=policy_pda, is_signer=False, is_writable=True),
+            ],
+            data=ix_data,
+        )
+        bh = await self.get_recent_blockhash()
+        msg = MessageV0.try_compile(owner_pk, [ix], [], bh)
+        tx = VersionedTransaction.populate(msg, [Signature.default()])
+        return UnsignedAnchorTx(
+            instruction="set_kill_switch",
+            program_id=str(self.program_id),
+            policy_pda=str(policy_pda),
+            transaction_base64=base64.b64encode(bytes(tx)).decode("ascii"),
+            cluster=self.cluster,
+        )
+
+    async def build_record_audit_tx(
+        self,
+        owner: str,
+        dossier: ForensicDossier,
+        trade_amount_usd: float,
+        is_defensive_hedge: bool = False,
+    ) -> UnsignedAnchorTx:
+        owner_pk = Pubkey.from_string(owner)
+        policy_pda, _ = self.derive_policy_pda(owner)
+        receipt_pda, _ = self.derive_receipt_pda(policy_pda, dossier.dossier_hash)
+        token_pk = Pubkey.from_string(dossier.token_address)
+        hash_bytes = hashlib.sha256(dossier.dossier_hash.encode("utf-8")).digest()
+
+        if dossier.verdict == Verdict.BLOCK and not is_defensive_hedge:
+            ix_name = "log_blocked_audit"
+            ix_data = (
+                anchor_discriminator(ix_name)
+                + hash_bytes
+                + bytes(token_pk)
+                + struct.pack(
+                    "<BQHQ",
+                    int(dossier.safety_score),
+                    int(round(dossier.metrics.liquidity_usd)),
+                    int(round(dossier.metrics.non_lp_top_10_pct * 100)),
+                    int(round(trade_amount_usd * 100)),
+                )
+            )
+        else:
+            ix_name = "validate_and_record_execution"
+            ix_data = (
+                anchor_discriminator(ix_name)
+                + hash_bytes
+                + bytes(token_pk)
+                + struct.pack(
+                    "<BBQHQ?",
+                    int(dossier.safety_score),
+                    VERDICT_CODE_MAP[dossier.verdict],
+                    int(round(dossier.metrics.liquidity_usd)),
+                    int(round(dossier.metrics.non_lp_top_10_pct * 100)),
+                    int(round(trade_amount_usd * 100)),
+                    bool(is_defensive_hedge),
+                )
+            )
+
+        ix = Instruction(
+            program_id=self.program_id,
+            accounts=[
+                AccountMeta(pubkey=owner_pk, is_signer=True, is_writable=True),
+                AccountMeta(pubkey=policy_pda, is_signer=False, is_writable=True),
+                AccountMeta(pubkey=receipt_pda, is_signer=False, is_writable=True),
+                AccountMeta(pubkey=SYSTEM_PROGRAM_ID, is_signer=False, is_writable=False),
+            ],
+            data=ix_data,
+        )
+        bh = await self.get_recent_blockhash()
+        msg = MessageV0.try_compile(owner_pk, [ix], [], bh)
+        tx = VersionedTransaction.populate(msg, [Signature.default()])
+        return UnsignedAnchorTx(
+            instruction=ix_name,
+            program_id=str(self.program_id),
+            policy_pda=str(policy_pda),
+            receipt_pda=str(receipt_pda),
+            transaction_base64=base64.b64encode(bytes(tx)).decode("ascii"),
+            cluster=self.cluster,
+        )
