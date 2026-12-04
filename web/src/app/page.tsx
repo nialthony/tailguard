@@ -13,6 +13,7 @@ import { RwaWalletTab } from "@/components/RwaWalletTab";
 import { TokenPickerModal } from "@/components/TokenPickerModal";
 import { X402PolicyTab } from "@/components/X402PolicyTab";
 import {
+  API_BASE,
   BlinkCard,
   fmtUsd,
   GuardedSwapResult,
@@ -89,6 +90,7 @@ export default function TailGuardApp() {
   const [walletAddr, setWalletAddr] = useState("");
   const [swapResult, setSwapResult] = useState<GuardedSwapResult | null>(null);
   const [blinkCard, setBlinkCard] = useState<BlinkCard | null>(null);
+  const [blinkCopied, setBlinkCopied] = useState(false);
   const [anchorTx, setAnchorTx] = useState<UnsignedAnchorTx | null>(null);
   const [anchorSig, setAnchorSig] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
@@ -918,10 +920,37 @@ export default function TailGuardApp() {
 
                     {blinkCard && (
                       <div className="mt-4 rounded-2xl border border-[#2E374E] bg-[#0C0F17] p-4">
-                        <div className="text-xs font-medium text-[#8E98AD]">
-                          Solana Actions / Blink preview (v2.1.3)
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-medium text-[#8E98AD]">
+                            Solana Actions / Blink preview (v2.1.3)
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const url = `${API_BASE}/api/actions/tailguard/${d.token_address}`;
+                                navigator.clipboard?.writeText(url).catch(() => {});
+                                setBlinkCopied(true);
+                                setTimeout(() => setBlinkCopied(false), 2000);
+                              }}
+                              className="min-h-[32px] rounded-lg border border-[#202738] bg-[#121620] px-2.5 py-1 font-data text-[11px] text-[#CBD5E1] hover:border-[#14F195] hover:text-[#14F195]"
+                            >
+                              {blinkCopied ? "Copied Blink URL" : "Copy Blink URL"}
+                            </button>
+                            <a
+                              href={`https://dial.to/?action=${encodeURIComponent(
+                                `solana-action:${API_BASE}/api/actions/tailguard/${d.token_address}`
+                              )}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#202738] bg-[#121620] px-2.5 py-1 font-data text-[11px] text-[#14F195] hover:border-[#14F195]"
+                            >
+                              Open in dial.to
+                              <ExternalLinkIcon className="h-3 w-3" />
+                            </a>
+                          </div>
                         </div>
-                        <div className="mt-1 text-sm font-semibold text-white">{blinkCard.title}</div>
+                        <div className="mt-1.5 text-sm font-semibold text-white">{blinkCard.title}</div>
                         <p className="mt-1 text-xs leading-relaxed text-[#CBD5E1]">
                           {blinkCard.description}
                         </p>

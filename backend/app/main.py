@@ -43,10 +43,11 @@ app = FastAPI(
 )
 
 origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+allow_all = "*" in origins or not origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins or ["*"],
-    allow_credentials=True,
+    allow_origins=["*"] if allow_all else origins,
+    allow_credentials=not allow_all,
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["X-PAYMENT-REQUIRED", "X-PAYMENT-RECEIPT", "X-Action-Version", "X-Blockchain-Ids"],

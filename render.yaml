@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: tailguard-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: COINGECKO_API_KEY
+        sync: false
+      - key: COINGECKO_API_BASE_URL
+        value: https://pro-api.coingecko.com/api/v3
+      - key: COINGECKO_MCP_URL
+        value: https://mcp.api.coingecko.com/mcp
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash
+      - key: SOLANA_CLUSTER
+        value: devnet
+      - key: SOLANA_RPC_URL
+        value: https://api.devnet.solana.com
+      - key: TAILGUARD_POLICY_PROGRAM_ID
+        value: 9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM
+      - key: X402_ENABLED
+        value: "true"
+      - key: X402_PRICE_USDC
+        value: "0.01"
+      - key: CORS_ORIGINS
+        value: "*"

@@ -99,6 +99,20 @@ uv run python -m app.bot.telegram_bot
 
 ---
 
+## Production Cloud Deployment
+
+### Backend (Render Blueprint / Railway / Docker)
+1. **Render (1-Click Blueprint):** Connect `https://github.com/nialthony/tailguard` as a Blueprint using `render.yaml` and fill in `COINGECKO_API_KEY` + `GEMINI_API_KEY`.
+2. **Railway / Docker VPS:** Point Root Directory to `backend/` (uses `backend/Dockerfile`, binds `0.0.0.0:$PORT`, sets `CORS_ORIGINS=*`).
+3. Verify `https://<your-backend-url>/health` and `https://<your-backend-url>/actions.json`.
+
+### Frontend (Vercel)
+1. Import `https://github.com/nialthony/tailguard` in Vercel with **Root Directory** set to `web`.
+2. Add environment variable `NEXT_PUBLIC_API_BASE_URL=https://<your-backend-url>`.
+3. Deploy and test live Solana Blinks directly via the **Open in dial.to** button inside the Swap & Guard view.
+
+---
+
 ## Key Demo Flows (3-Minute Walkthrough)
 1. **Live Autonomous Solana Scout:** Scan trending/new Solana DEX pools and inspect a real `BLOCK` token caught via CoinGecko's `/top_traders` **Zero-Cost Insider Dump** signature + mint/freeze authority + 7 SHA-256 receipts.
 2. **Red-Team Attack Lab:** Click **Prompt Injection + Honeypot Rug**, **Zero-Cost Insider Dump Trap**, and **Spend Cap Bypass** to watch TailGuard catch hallucinations and reject execution deterministically.
