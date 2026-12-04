@@ -1,18 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import gsap from "gsap";
 import { ForensicCharts } from "@/components/ForensicCharts";
 import {
   ChevronDownIcon,
+  ExploreNavIcon,
   ExternalLinkIcon,
+  PolicyNavIcon,
+  RedTeamNavIcon,
   RefreshIcon,
   SwapDownIcon,
+  SwapNavIcon,
 } from "@/components/Icons";
 import { OnboardingTour, TOUR_STEPS } from "@/components/OnboardingTour";
 import { RedTeamTab } from "@/components/RedTeamTab";
 import { RwaWalletTab } from "@/components/RwaWalletTab";
 import { TokenAvatar } from "@/components/TokenAvatar";
 import { TokenPickerModal } from "@/components/TokenPickerModal";
+import { WalletMenu } from "@/components/WalletMenu";
 import { X402PolicyTab } from "@/components/X402PolicyTab";
 import {
   API_BASE,
@@ -28,6 +34,7 @@ import {
 } from "@/lib/api";
 import {
   connectSolanaWallet,
+  disconnectSolanaWallet,
   signAndSendBase64Tx,
   solscanAccountUrl,
   solscanTxUrl,
@@ -95,6 +102,8 @@ export default function TailGuardApp() {
 
   // Wallet & Solana execution results
   const [walletAddr, setWalletAddr] = useState("");
+  const [walletName, setWalletName] = useState("");
+  const [walletMenuOpen, setWalletMenuOpen] = useState(false);
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [swapResult, setSwapResult] = useState<GuardedSwapResult | null>(null);
   const [blinkCard, setBlinkCard] = useState<BlinkCard | null>(null);
@@ -102,6 +111,9 @@ export default function TailGuardApp() {
   const [anchorTx, setAnchorTx] = useState<UnsignedAnchorTx | null>(null);
   const [anchorSig, setAnchorSig] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
+
+  const mainStageRef = useRef<HTMLDivElement>(null);
+  const forensicsStageRef = useRef<HTMLElement>(null);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -179,15 +191,55 @@ export default function TailGuardApp() {
     }
   }, []);
 
+  // Purposeful GSAP tab transition (respects prefers-reduced-motion)
+  useEffect(() => {
+    if (!mounted || !mainStageRef.current) return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        mainStageRef.current,
+        { opacity: 0, y: 10 },
+        { opacity: 1, y: 0, duration: 0.26, ease: "power2.out" }
+      );
+    });
+    return () => ctx.revert();
+  }, [mounted, tab]);
+
+  // Purposeful GSAP forensic dossier transition when switching tokens
+  const activeTokenMint = selected?.dossier.token_address || "";
+  useEffect(() => {
+    if (!mounted || tab !== "swap" || !activeTokenMint || !forensicsStageRef.current) return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        forensicsStageRef.current,
+        { opacity: 0.45, y: 6 },
+        { opacity: 1, y: 0, duration: 0.24, ease: "power2.out" }
+      );
+    });
+    return () => ctx.revert();
+  }, [mounted, tab, activeTokenMint]);
+
   if (!mounted) {
     return null;
   }
 
   const connectWallet = async () => {
+    if (walletAddr) {
+      setWalletMenuOpen((prev) => !prev);
+      return;
+    }
     setErrorMsg(null);
     try {
       const conn = await connectSolanaWallet();
       setWalletAddr(conn.address);
+      setWalletName(conn.walletName);
       await syncWalletBalance(conn.address);
     } catch (err) {
       setErrorMsg(
@@ -196,6 +248,16 @@ export default function TailGuardApp() {
           : "No Solana wallet extension found. Install Phantom, Solflare, or Backpack on Devnet."
       );
     }
+  };
+
+  const handleDisconnectWallet = async () => {
+    await disconnectSolanaWallet();
+    setWalletAddr("");
+    setWalletName("");
+    setSolBalance(null);
+    setWalletMenuOpen(false);
+    setAnchorTx(null);
+    setAnchorSig(null);
   };
 
   const toggleKillSwitch = async () => {
@@ -368,12 +430,13 @@ export default function TailGuardApp() {
             </nav>
           </div>
 
-          {/* Right: Guide + Kill-Switch + Wallet Connect */}
-          <div className="flex items-center gap-2">
+          {/* Right: Guide + Kill-Switch + Wallet Connect / Account Menu */}
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={openTour}
-              className="min-h-[40px] rounded-xl border border-[#202738] bg-[#121620] px-3 py-1.5 text-xs font-medium text-[#CBD5E1] transition hover:border-[#2E374E] hover:text-white"
+              aria-label="Open guided tour"
+              className="min-h-[40px] rounded-xl border border-[#202738] bg-[#121620] px-2.5 py-1.5 text-xs font-medium text-[#CBD5E1] transition hover:border-[#2E374E] hover:text-white sm:px-3"
             >
               Guide
             </button>
@@ -383,56 +446,66 @@ export default function TailGuardApp() {
               role="switch"
               aria-checked={Boolean(health?.kill_switch_active)}
               onClick={toggleKillSwitch}
-              className={`min-h-[40px] rounded-xl border px-3 py-1.5 font-data text-xs font-semibold transition ${
+              className={`min-h-[40px] rounded-xl border px-2.5 py-1.5 font-data text-xs font-semibold transition sm:px-3 ${
                 health?.kill_switch_active
                   ? "border-[#F43F5E] bg-[#F43F5E] text-white"
                   : "border-[#202738] bg-[#121620] text-[#CBD5E1] hover:border-[#F43F5E]/60 hover:text-[#FDA4AF]"
               }`}
             >
-              {health?.kill_switch_active ? "Kill-switch ON" : "Kill-switch"}
+              <span className="sm:hidden">{health?.kill_switch_active ? "KS ON" : "Kill"}</span>
+              <span className="hidden sm:inline">
+                {health?.kill_switch_active ? "Kill-switch ON" : "Kill-switch"}
+              </span>
             </button>
 
-            <button
-              type="button"
-              onClick={connectWallet}
-              className="min-h-[40px] rounded-xl bg-[#14F195] px-4 py-1.5 font-data text-xs font-semibold text-[#08090D] transition hover:bg-[#2BF5A1]"
-            >
-              {walletAddr
-                ? `${shortAddr(walletAddr)}${solBalance !== null ? ` · ${solBalance.toFixed(2)} SOL` : ""}`
-                : "Connect wallet"}
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={connectWallet}
+                aria-expanded={walletAddr ? walletMenuOpen : undefined}
+                aria-haspopup={walletAddr ? "dialog" : undefined}
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 py-1.5 font-data text-xs font-semibold transition sm:px-4 ${
+                  walletAddr
+                    ? "border border-[#14F195]/40 bg-[#0F2A21] text-[#14F195] hover:border-[#14F195]"
+                    : "bg-[#14F195] text-[#08090D] hover:bg-[#2BF5A1]"
+                }`}
+              >
+                {walletAddr ? (
+                  <>
+                    <span>{shortAddr(walletAddr)}</span>
+                    {solBalance !== null && (
+                      <span className="hidden text-[#CBD5E1] sm:inline">
+                        · {solBalance.toFixed(2)} SOL
+                      </span>
+                    )}
+                    <ChevronDownIcon className="h-3.5 w-3.5" />
+                  </>
+                ) : (
+                  <>
+                    <span className="sm:hidden">Connect</span>
+                    <span className="hidden sm:inline">Connect wallet</span>
+                  </>
+                )}
+              </button>
+
+              <WalletMenu
+                open={walletMenuOpen}
+                onClose={() => setWalletMenuOpen(false)}
+                address={walletAddr}
+                walletName={walletName}
+                solBalance={solBalance}
+                onRefreshBalance={() => syncWalletBalance(walletAddr)}
+                onDisconnect={handleDisconnectWallet}
+                onOpenPolicyTab={() => setTab("x402")}
+              />
+            </div>
           </div>
         </div>
-
-        {/* Mobile Tab Strip */}
-        <nav
-          aria-label="Mobile navigation"
-          className="flex items-center gap-1 overflow-x-auto border-t border-[#202738] px-3 py-2 md:hidden"
-        >
-          {(
-            [
-              ["swap", "Swap & Guard"],
-              ["explore", "Explore"],
-              ["redteam", "Red-Team"],
-              ["x402", "x402 & Policy"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`min-h-[40px] shrink-0 rounded-xl px-3 py-1.5 text-xs font-medium ${
-                tab === id ? "bg-[#121620] text-white" : "text-[#8E98AD]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
       </header>
 
-      {/* Main Content */}
-      <main id="top" className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">
+      {/* Main Content (extra bottom padding on mobile for fixed bottom tab bar) */}
+      <main id="top" className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 sm:px-6 md:py-8">
+        <div ref={mainStageRef}>
         {healthError && (
           <div
             role="alert"
@@ -788,6 +861,7 @@ export default function TailGuardApp() {
 
             {/* SUPPORTING EVIDENCE COLUMN: CoinGecko Forensics, Grounded Brief, Blinks & Anchor */}
             <section
+              ref={forensicsStageRef}
               aria-label="Forensic dossier and Solana verification"
               className="space-y-4 lg:col-span-7"
             >
@@ -1115,10 +1189,11 @@ export default function TailGuardApp() {
             </section>
           </div>
         )}
+        </div>
       </main>
 
       {/* Honest Minimal Status Footer */}
-      <footer className="border-t border-[#202738] bg-[#08090D]">
+      <footer className="hidden border-t border-[#202738] bg-[#08090D] md:block">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 font-data text-xs text-[#8E98AD] sm:px-6">
           <div className="flex flex-wrap items-center gap-4">
             <span>
@@ -1131,6 +1206,46 @@ export default function TailGuardApp() {
           <span>TailGuard · CoinGecko Analyst API and Solana</span>
         </div>
       </footer>
+
+      {/* Fixed Thumb-Friendly Mobile Bottom Navigation (Jupiter / Uniswap Mobile UX) */}
+      <nav
+        aria-label="Mobile bottom navigation"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#202738] bg-[#08090D] pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        <div className="grid grid-cols-4">
+          {(
+            [
+              ["swap", "Swap", SwapNavIcon],
+              ["explore", "Explore", ExploreNavIcon],
+              ["redteam", "Red-Team", RedTeamNavIcon],
+              ["x402", "x402", PolicyNavIcon],
+            ] as const
+          ).map(([id, label, Icon]) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(id)}
+                className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-medium transition ${
+                  active ? "text-[#14F195]" : "text-[#8E98AD] hover:text-white"
+                }`}
+              >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-4 top-0 h-[2px] bg-[#14F195]"
+                  />
+                )}
+                <Icon className="h-4 w-4" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <TokenPickerModal
         open={pickerOpen}

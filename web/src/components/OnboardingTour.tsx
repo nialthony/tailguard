@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import gsap from "gsap";
 import { CloseIcon } from "@/components/Icons";
 
 export type TourTabId = "swap" | "explore" | "redteam" | "x402";
@@ -72,6 +73,7 @@ export function OnboardingTour({
   onClose,
   onSwitchTab,
 }: OnboardingTourProps) {
+  const cardRef = useRef<HTMLElement>(null);
   const step = TOUR_STEPS[stepIndex] ?? TOUR_STEPS[0];
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === TOUR_STEPS.length - 1;
@@ -80,6 +82,22 @@ export function OnboardingTour({
     if (!open) return;
     onSwitchTab(step.tab);
   }, [open, step.tab, onSwitchTab]);
+
+  useEffect(() => {
+    if (!open || !cardRef.current) return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        cardRef.current,
+        { opacity: 0, y: 12 },
+        { opacity: 1, y: 0, duration: 0.24, ease: "power2.out" }
+      );
+    });
+    return () => ctx.revert();
+  }, [open, stepIndex]);
 
   useEffect(() => {
     if (!open) return;
@@ -101,10 +119,11 @@ export function OnboardingTour({
 
   return (
     <aside
+      ref={cardRef}
       role="dialog"
       aria-modal="false"
       aria-labelledby="onboarding-step-title"
-      className="fixed bottom-4 left-4 right-4 z-40 mx-auto max-w-md rounded-2xl border border-[#2E374E] bg-[#121620] p-5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.9)] sm:left-auto sm:right-6 sm:bottom-6 sm:mx-0"
+      className="fixed bottom-20 left-3 right-3 z-40 mx-auto max-w-md rounded-2xl border border-[#2E374E] bg-[#121620] p-4 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.9)] sm:bottom-6 sm:left-auto sm:right-6 sm:mx-0 sm:p-5"
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2">

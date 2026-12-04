@@ -81,3 +81,51 @@ export function CloseIcon({ className = "h-4 w-4" }: IconProps) {
   );
 }
 
+export function SwapNavIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M3 5.5h10m0 0L10.5 3M13 10.5H3m0 0L5.5 13"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="square"
+      />
+    </svg>
+  );
+}
+
+export function ExploreNavIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M2.5 11.5L6 8l2.5 2.5L13.5 4.5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="square"
+      />
+    </svg>
+  );
+}
+
+export function RedTeamNavIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M8 2L3 4.2v3.6c0 3 2.1 5.1 5 6.2 2.9-1.1 5-3.2 5-6.2V4.2L8 2z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="miter"
+      />
+    </svg>
+  );
+}
+
+export function PolicyNavIcon({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+      <rect x="3" y="7" width="10" height="6.5" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  );
+}
+

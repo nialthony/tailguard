@@ -49,6 +49,17 @@ export async function connectSolanaWallet(): Promise<{ address: string; walletNa
   return { address: pk, walletName: detected.name };
 }
 
+export async function disconnectSolanaWallet(): Promise<void> {
+  const detected = getSolanaWalletProvider();
+  if (detected?.provider.disconnect) {
+    try {
+      await detected.provider.disconnect();
+    } catch {
+      // ignore provider-specific disconnect rejection
+    }
+  }
+}
+
 export function base64ToUint8Array(b64: string): Uint8Array {
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);

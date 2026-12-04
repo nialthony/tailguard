@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
 import { CloseIcon, SearchGlassIcon } from "@/components/Icons";
 import { TokenAvatar } from "@/components/TokenAvatar";
 import { fmtUsd, ScoutReport, shortAddr, Verdict } from "@/lib/api";
@@ -38,6 +39,7 @@ export function TokenPickerModal({
 }: TokenPickerModalProps) {
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -46,6 +48,24 @@ export function TokenPickerModal({
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
+
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!prefersReduced && dialogRef.current) {
+      const ctx = gsap.context(() => {
+        gsap.fromTo(
+          dialogRef.current,
+          { opacity: 0, y: 10, scale: 0.97 },
+          { opacity: 1, y: 0, scale: 1, duration: 0.22, ease: "power3.out" }
+        );
+      });
+      return () => {
+        ctx.revert();
+        window.removeEventListener("keydown", onKeyDown);
+      };
+    }
+
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
@@ -73,7 +93,10 @@ export function TokenPickerModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-3xl border border-[#202738] bg-[#121620] p-5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.85)]">
+      <div
+        ref={dialogRef}
+        className="w-full max-w-md rounded-3xl border border-[#202738] bg-[#121620] p-5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.85)]"
+      >
         <div className="flex items-center justify-between">
           <h2 id="token-picker-title" className="text-base font-semibold text-white">
             Select a Solana token
