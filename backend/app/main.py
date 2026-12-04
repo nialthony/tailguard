@@ -14,15 +14,22 @@ from pydantic import BaseModel, Field
 from app.agent.scout import AdversarialResult, ScoutReport, TailGuardScout
 from app.config import settings
 from app.engine.forensics import PolicyThresholds
+from app.security import (
+    SecurityHeadersMiddleware,
+    SlidingWindowRateLimiter,
+    sanitize_error_message,
+    validate_solana_pubkey,
+)
 from app.solana.anchor_guard import AnchorPolicyClient, AnchorPolicyState, UnsignedAnchorTx
 from app.solana.blinks import build_blinks_router
 from app.solana.jupiter import GuardedSwapResult, JupiterRouter
-from app.solana.x402 import X402Gate
+from app.solana.x402 import UnsignedX402PaymentTx, X402Gate
 
 scout = TailGuardScout()
 jupiter = JupiterRouter()
 anchor_client = AnchorPolicyClient()
 x402_gate = X402Gate()
+rate_limiter = SlidingWindowRateLimiter(max_requests=40, window_seconds=60)
 
 
 @asynccontextmanager
@@ -37,14 +44,16 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="TailGuard API",
-    version="0.2.0",
+    version="0.3.0",
     description=(
         "Autonomous, policy-guarded long-tail trading & risk-intelligence agent on Solana "
-        "powered by CoinGecko Analyst API, CoinGecko Remote MCP, Anchor PolicyGuard, "
-        "Jupiter Routing, Solana Blinks, and x402 USDC Micropayments."
+        "powered by CoinGecko Analyst API, CoinGecko Remote MCP, Anchor PolicyGuard (Devnet sBPFv3), "
+        "Jupiter Routing, Solana Blinks v2.1.3, and real onchain x402 Solana settlement."
     ),
     lifespan=lifespan,
 )
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
 allow_all = "*" in origins or not origins
@@ -62,19 +71,19 @@ app.include_router(build_blinks_router(scout, jupiter, anchor_client))
 
 
 class InspectTokenRequest(BaseModel):
-    token_address: str = Field(min_length=30, max_length=60)
-    user_prompt: str = ""
-    trade_amount_usd: float = Field(default=100.0, gt=0)
+    token_address: str = Field(min_length=32, max_length=60)
+    user_prompt: str = Field(default="", max_length=1000)
+    trade_amount_usd: float = Field(default=100.0, gt=0, le=100_000)
     use_llm: bool = True
 
 
 class SwapPrepareRequest(BaseModel):
-    token_address: str = Field(min_length=30, max_length=60)
-    amount_usd: float = Field(default=50.0, gt=0)
+    token_address: str = Field(min_length=32, max_length=60)
+    amount_usd: float = Field(default=50.0, gt=0, le=100_000)
     user_public_key: str = ""
     side: str = Field(default="buy", description="buy | hedge")
     slippage_bps: int = Field(default=100, ge=10, le=2000)
-    user_prompt: str = ""
+    user_prompt: str = Field(default="", max_length=1000)
 
 
 class AnchorInitRequest(BaseModel):
@@ -82,16 +91,26 @@ class AnchorInitRequest(BaseModel):
     agent_signer: str | None = None
 
 
+class AnchorUpdatePolicyRequest(BaseModel):
+    owner: str = Field(min_length=32, max_length=60)
+    agent_signer: str | None = None
+    policy: PolicyThresholds
+
+
 class AnchorAuditTxRequest(BaseModel):
     owner: str = Field(min_length=32, max_length=60)
-    token_address: str = Field(min_length=30, max_length=60)
-    trade_amount_usd: float = Field(default=50.0, ge=0)
+    token_address: str = Field(min_length=32, max_length=60)
+    trade_amount_usd: float = Field(default=50.0, ge=0, le=100_000)
     is_defensive_hedge: bool = False
 
 
 class AnchorKillSwitchTxRequest(BaseModel):
     owner: str = Field(min_length=32, max_length=60)
     active: bool
+
+
+class X402PaymentTxRequest(BaseModel):
+    payer: str = Field(min_length=32, max_length=60)
 
 
 class KillSwitchRequest(BaseModel):
@@ -103,7 +122,7 @@ class McpQueryRequest(BaseModel):
         default="sol_vs_gold",
         description="Preset: sol_vs_gold | solana_ecosystem_top | search_docs",
     )
-    query: str = ""
+    query: str = Field(default="", max_length=300)
 
 
 class RedTeamRequest(BaseModel):
@@ -111,28 +130,6 @@ class RedTeamRequest(BaseModel):
         default="prompt_injection_rug",
         description="One of: prompt_injection_rug, zero_cost_insider_trap, daily_cap_breach",
     )
-
-
-@app.get("/health")
-async def health() -> dict[str, Any]:
-    return {
-        "status": "ok",
-        "service": "tailguard",
-        "version": "0.2.0",
-        "coingecko_pro_mode": settings.is_pro_api,
-        "coingecko_mcp_url": scout.mcp._mcp_url,
-        "mcp_tools_available": scout._mcp_tools_count,
-        "gemini_model": scout.reasoner._model,
-        "solana_cluster": settings.solana_cluster,
-        "anchor_program_id": str(anchor_client.program_id),
-        "x402_enabled": settings.x402_enabled,
-        "x402_price_usdc": x402_gate.price_usdc,
-        "kill_switch_active": scout.policy_gate.policy.kill_switch_active,
-        "daily_spent_usd": scout.policy_gate.daily_spent_usd,
-        "daily_cap_usd": scout.policy_gate.policy.daily_spend_cap_usd,
-        "last_scan_at": scout.last_scan_at.isoformat() if scout.last_scan_at else None,
-        "feed_size": len(scout.latest_feed),
-    }
 
 
 MCP_PRESET_CODE: dict[str, tuple[str, str]] = {
@@ -170,14 +167,38 @@ MCP_PRESET_CODE: dict[str, tuple[str, str]] = {
 }
 
 
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "service": "tailguard",
+        "version": "0.3.0",
+        "coingecko_pro_mode": settings.is_pro_api,
+        "coingecko_mcp_url": scout.mcp._mcp_url,
+        "mcp_tools_available": scout._mcp_tools_count,
+        "gemini_model": scout.reasoner._model,
+        "solana_cluster": settings.solana_cluster,
+        "anchor_program_id": str(anchor_client.program_id),
+        "x402_enabled": settings.x402_enabled,
+        "x402_price_usdc": x402_gate.price_usdc,
+        "x402_devnet_onchain_strict": True,
+        "kill_switch_active": scout.policy_gate.policy.kill_switch_active,
+        "daily_spent_usd": scout.policy_gate.daily_spent_usd,
+        "daily_cap_usd": scout.policy_gate.policy.daily_spend_cap_usd,
+        "last_scan_at": scout.last_scan_at.isoformat() if scout.last_scan_at else None,
+        "feed_size": len(scout.latest_feed),
+    }
+
+
 @app.get("/api/v1/mcp/status")
 async def mcp_status() -> dict[str, Any]:
     return await scout.refresh_mcp_status()
 
 
 @app.post("/api/v1/mcp/query")
-async def mcp_query(req: McpQueryRequest) -> dict[str, Any]:
+async def mcp_query(req: McpQueryRequest, request: Request) -> dict[str, Any]:
     """Executes a live read-only tool call against CoinGecko's Remote MCP Server."""
+    rate_limiter.check(request, bucket="mcp")
     try:
         if req.preset == "search_docs":
             q = req.query.strip() or "solana onchain top traders wallet pnl"
@@ -205,48 +226,63 @@ async def mcp_query(req: McpQueryRequest) -> dict[str, Any]:
             "result": result,
         }
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"CoinGecko MCP call failed: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"CoinGecko MCP call failed: {sanitize_error_message(exc)}"
+        ) from exc
 
 
 @app.get("/api/v1/scout/feed", response_model=list[ScoutReport])
 async def get_scout_feed(
+    request: Request,
     refresh: bool = Query(default=False),
     limit: int = Query(default=6, ge=1, le=12),
     use_llm: bool = Query(default=False),
 ) -> list[ScoutReport]:
     if refresh or not scout.latest_feed:
+        rate_limiter.check(request, bucket="scout")
         try:
             return await scout.scan_solana_long_tail(limit=limit, use_llm=use_llm)
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"CoinGecko scout scan failed: {exc}") from exc
+            raise HTTPException(
+                status_code=502,
+                detail=f"CoinGecko scout scan failed: {sanitize_error_message(exc)}",
+            ) from exc
     return scout.latest_feed[:limit]
 
 
 @app.post("/api/v1/inspect/token", response_model=ScoutReport)
-async def inspect_token(req: InspectTokenRequest) -> ScoutReport:
+async def inspect_token(req: InspectTokenRequest, request: Request) -> ScoutReport:
+    rate_limiter.check(request, bucket="inspect")
+    mint = validate_solana_pubkey(req.token_address, "token_address")
     try:
         return await scout.inspect_token_address(
-            req.token_address.strip(),
+            mint,
             user_prompt=req.user_prompt,
             trade_amount_usd=req.trade_amount_usd,
             use_llm=req.use_llm,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Token inspection failed: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"Token inspection failed: {sanitize_error_message(exc)}"
+        ) from exc
 
 
 @app.get("/api/v1/wallet/{wallet_address}/pnl")
-async def wallet_pnl(wallet_address: str) -> dict[str, Any]:
+async def wallet_pnl(wallet_address: str, request: Request) -> dict[str, Any]:
+    rate_limiter.check(request, bucket="wallet")
+    wallet = validate_solana_pubkey(wallet_address, "wallet_address")
     try:
-        pnl, receipt = await scout.cg.get_wallet_pnl(wallet_address.strip(), networks="solana")
+        pnl, receipt = await scout.cg.get_wallet_pnl(wallet, networks="solana")
         return {
             "wallet": pnl.model_dump(),
             "receipt": receipt.model_dump(),
         }
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Wallet PnL lookup failed: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"Wallet PnL lookup failed: {sanitize_error_message(exc)}"
+        ) from exc
 
 
 @app.get("/api/v1/assets/logos")
@@ -256,7 +292,9 @@ async def asset_logos() -> dict[str, Any]:
         logos, receipt = await scout.cg.get_canonical_logos()
         return {"logos": logos, "receipt": receipt.model_dump()}
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"CoinGecko logo fetch failed: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"CoinGecko logo fetch failed: {sanitize_error_message(exc)}"
+        ) from exc
 
 
 @app.get("/api/v1/rwas/benchmarks")
@@ -270,34 +308,69 @@ async def rwa_benchmarks(limit: int = Query(default=15, ge=1, le=30)) -> dict[st
             "receipt": receipt.model_dump(),
         }
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"RWA markets lookup failed: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"RWA markets lookup failed: {sanitize_error_message(exc)}"
+        ) from exc
 
 
 # ------------------------------------------------------------------
-# Solana Native Endpoints: Jupiter Guarded Swap, Anchor PolicyGuard, x402
+# Solana Native Endpoints: Balance, Jupiter Guarded Swap, Anchor PolicyGuard, x402
 # ------------------------------------------------------------------
+
+
+@app.get("/api/v1/solana/balance/{address}")
+async def get_solana_balance(address: str) -> dict[str, Any]:
+    pubkey = validate_solana_pubkey(address, "address")
+    try:
+        sol = await anchor_client.get_sol_balance(pubkey)
+        return {"address": pubkey, "cluster": anchor_client.cluster, "sol_balance": sol}
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Solana balance RPC error: {sanitize_error_message(exc)}"
+        ) from exc
 
 
 @app.post("/api/v1/solana/swap/prepare", response_model=GuardedSwapResult)
-async def prepare_guarded_swap(req: SwapPrepareRequest) -> GuardedSwapResult:
+async def prepare_guarded_swap(req: SwapPrepareRequest, request: Request) -> GuardedSwapResult:
+    rate_limiter.check(request, bucket="swap")
+    mint = validate_solana_pubkey(req.token_address, "token_address")
+    user_pk = validate_solana_pubkey(req.user_public_key, "user_public_key") if req.user_public_key.strip() else ""
+
+    # If user connected a wallet with an initialized Devnet PolicyConfig PDA, sync live onchain rules!
+    if user_pk:
+        onchain_state = await anchor_client.fetch_policy_state(user_pk)
+        if onchain_state.onchain_exists:
+            synced = scout.policy_gate.policy.model_copy(
+                update={
+                    "max_trade_size_usd": onchain_state.max_trade_usd or scout.policy_gate.policy.max_trade_size_usd,
+                    "daily_spend_cap_usd": onchain_state.daily_spend_cap_usd or scout.policy_gate.policy.daily_spend_cap_usd,
+                    "min_liquidity_usd": onchain_state.min_liquidity_usd if onchain_state.min_liquidity_usd is not None else scout.policy_gate.policy.min_liquidity_usd,
+                    "max_top10_non_lp_pct": onchain_state.max_top10_pct or scout.policy_gate.policy.max_top10_non_lp_pct,
+                    "kill_switch_active": bool(onchain_state.kill_switch),
+                }
+            )
+            scout.policy_gate.update_policy(synced)
+
     try:
         report = await scout.inspect_token_address(
-            req.token_address.strip(),
+            mint,
             user_prompt=req.user_prompt,
             trade_amount_usd=req.amount_usd,
             use_llm=bool(req.user_prompt),
         )
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Forensics inspection failed: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"Forensics inspection failed: {sanitize_error_message(exc)}"
+        ) from exc
 
     output_override = report.hedge.target_solana_mint if req.side == "hedge" else None
     return await jupiter.prepare_guarded_swap(
         policy_gate=scout.policy_gate,
         dossier=report.dossier,
         amount_usd=req.amount_usd,
-        user_public_key=req.user_public_key.strip(),
+        user_public_key=user_pk,
         side=req.side,
         output_mint_override=output_override,
         slippage_bps=req.slippage_bps,
@@ -307,49 +380,89 @@ async def prepare_guarded_swap(req: SwapPrepareRequest) -> GuardedSwapResult:
 
 @app.get("/api/v1/solana/anchor/policy/{owner}", response_model=AnchorPolicyState)
 async def get_anchor_policy(owner: str) -> AnchorPolicyState:
-    try:
-        return await anchor_client.fetch_policy_state(owner.strip())
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Invalid Solana owner address: {exc}") from exc
+    owner_pk = validate_solana_pubkey(owner, "owner")
+    return await anchor_client.fetch_policy_state(owner_pk)
 
 
 @app.post("/api/v1/solana/anchor/init-tx", response_model=UnsignedAnchorTx)
 async def build_anchor_init_tx(req: AnchorInitRequest) -> UnsignedAnchorTx:
+    owner_pk = validate_solana_pubkey(req.owner, "owner")
+    agent_pk = validate_solana_pubkey(req.agent_signer, "agent_signer") if req.agent_signer else None
     try:
         return await anchor_client.build_initialize_policy_tx(
-            owner=req.owner.strip(),
+            owner=owner_pk,
             policy=scout.policy_gate.policy,
-            agent_signer=req.agent_signer.strip() if req.agent_signer else None,
+            agent_signer=agent_pk,
         )
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to build Anchor tx: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Failed to build Anchor init tx: {sanitize_error_message(exc)}"
+        ) from exc
+
+
+@app.post("/api/v1/solana/anchor/update-policy-tx", response_model=UnsignedAnchorTx)
+async def build_anchor_update_policy_tx(req: AnchorUpdatePolicyRequest) -> UnsignedAnchorTx:
+    owner_pk = validate_solana_pubkey(req.owner, "owner")
+    agent_pk = validate_solana_pubkey(req.agent_signer, "agent_signer") if req.agent_signer else None
+    try:
+        return await anchor_client.build_update_policy_tx(
+            owner=owner_pk,
+            policy=req.policy,
+            agent_signer=agent_pk,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Failed to build Anchor update tx: {sanitize_error_message(exc)}"
+        ) from exc
 
 
 @app.post("/api/v1/solana/anchor/kill-switch-tx", response_model=UnsignedAnchorTx)
 async def build_anchor_kill_switch_tx(req: AnchorKillSwitchTxRequest) -> UnsignedAnchorTx:
+    owner_pk = validate_solana_pubkey(req.owner, "owner")
     try:
         return await anchor_client.build_set_kill_switch_tx(
-            owner=req.owner.strip(),
+            owner=owner_pk,
             active=req.active,
         )
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to build Anchor kill-switch tx: {exc}") from exc
+        raise HTTPException(
+            status_code=400,
+            detail=f"Failed to build Anchor kill-switch tx: {sanitize_error_message(exc)}",
+        ) from exc
 
 
 @app.post("/api/v1/solana/anchor/audit-tx", response_model=UnsignedAnchorTx)
 async def build_anchor_audit_tx(req: AnchorAuditTxRequest) -> UnsignedAnchorTx:
+    owner_pk = validate_solana_pubkey(req.owner, "owner")
+    mint = validate_solana_pubkey(req.token_address, "token_address")
     try:
-        report = await scout.inspect_token_address(req.token_address.strip(), use_llm=False)
+        report = await scout.inspect_token_address(mint, use_llm=False)
         return await anchor_client.build_record_audit_tx(
-            owner=req.owner.strip(),
+            owner=owner_pk,
             dossier=report.dossier,
             trade_amount_usd=req.trade_amount_usd,
             is_defensive_hedge=req.is_defensive_hedge,
         )
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Failed to build Anchor audit tx: {exc}") from exc
+        raise HTTPException(
+            status_code=400,
+            detail=f"Failed to build Anchor audit tx: {sanitize_error_message(exc)}",
+        ) from exc
+
+
+@app.post("/api/v1/x402/build-payment-tx", response_model=UnsignedX402PaymentTx)
+async def build_x402_payment_tx(req: X402PaymentTxRequest) -> UnsignedX402PaymentTx:
+    """Builds a real unsigned Solana Devnet transfer transaction to settle the x402 fee onchain."""
+    payer_pk = validate_solana_pubkey(req.payer, "payer")
+    try:
+        return await x402_gate.build_devnet_payment_tx(payer_pk)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to build Solana Devnet x402 payment tx: {sanitize_error_message(exc)}",
+        ) from exc
 
 
 @app.get("/api/v1/x402/dossier/{token_address}")
@@ -359,7 +472,8 @@ async def x402_paid_dossier(
     x_payment: str | None = Header(default=None, alias="X-PAYMENT"),
     payment_signature: str | None = Header(default=None, alias="PAYMENT-SIGNATURE"),
 ) -> JSONResponse:
-    """x402 pay-per-call Solana USDC endpoint for verified CoinGecko forensic dossiers."""
+    """Strict onchain x402 pay-per-call Solana endpoint for verified CoinGecko forensic dossiers."""
+    mint = validate_solana_pubkey(token_address, "token_address")
     payment_token = x_payment or payment_signature
     resource = str(request.url.path)
 
@@ -367,7 +481,7 @@ async def x402_paid_dossier(
         challenge = x402_gate.build_challenge(
             resource=resource,
             description=(
-                f"TailGuard verified CoinGecko Analyst+ forensic dossier & RWA hedge plan for {token_address}"
+                f"TailGuard verified CoinGecko Analyst+ forensic dossier & RWA hedge plan for {mint}"
             ),
         )
         encoded = x402_gate.encode_challenge_header(challenge)
@@ -377,8 +491,8 @@ async def x402_paid_dossier(
                 "error": "Payment Required",
                 "x402": challenge.model_dump(),
                 "how_to_pay": (
-                    "Send USDC on Solana to `pay_to` and retry with header "
-                    "`X-PAYMENT: <base64({tx_signature, payer, amount_usdc})>`."
+                    "Send USDC (or 0.0001 SOL on Solana Devnet via POST /api/v1/x402/build-payment-tx) "
+                    "to `pay_to` and retry with header `X-PAYMENT: <base64({tx_signature})>`."
                 ),
             },
             headers={"X-PAYMENT-REQUIRED": encoded},
@@ -392,11 +506,13 @@ async def x402_paid_dossier(
         receipt_dict = receipt.model_dump(mode="json")
 
     try:
-        report = await scout.inspect_token_address(token_address.strip(), use_llm=True)
+        report = await scout.inspect_token_address(mint, use_llm=True)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Forensics lookup failed: {exc}") from exc
+        raise HTTPException(
+            status_code=502, detail=f"Forensics lookup failed: {sanitize_error_message(exc)}"
+        ) from exc
 
     headers = {}
     if receipt_dict:
@@ -424,6 +540,13 @@ async def get_policy() -> PolicyThresholds:
 
 @app.put("/api/v1/policy", response_model=PolicyThresholds)
 async def update_policy(policy: PolicyThresholds) -> PolicyThresholds:
+    # Enforce hard safety floors so offchain policy cannot be weakened to disable security
+    if policy.min_liquidity_usd < 5_000:
+        raise HTTPException(status_code=400, detail="min_liquidity_usd cannot be lowered below $5,000.")
+    if policy.max_top10_non_lp_pct > 75.0:
+        raise HTTPException(status_code=400, detail="max_top10_non_lp_pct cannot exceed 75%.")
+    if policy.max_trade_size_usd > 50_000:
+        raise HTTPException(status_code=400, detail="max_trade_size_usd cannot exceed $50,000.")
     return scout.policy_gate.update_policy(policy)
 
 

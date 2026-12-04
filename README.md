@@ -139,6 +139,8 @@ TailGuard uses 12 verified CoinGecko Analyst+ endpoints plus live Code-Mode MCP 
 
 ## Adversarial Security & Automated Verification
 
+Full findings, fixes, and live Solana Devnet onchain Anchor error-code proofs are documented in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+
 TailGuard ships with **21 automated tests** verified on every push by [GitHub Actions CI](.github/workflows/ci.yml):
 
 - **`test_forensics_engine.py`** (7 tests): LP exclusion from non-LP top-10 concentration, mint/freeze/honeypot hard blocks, low-liquidity rugs, zero-cost insider dump detection, anomalous trade spikes, 1m volatility flags, and kill-switch override.

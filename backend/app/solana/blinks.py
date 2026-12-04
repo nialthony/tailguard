@@ -10,18 +10,19 @@ from pydantic import BaseModel
 
 from app.agent.scout import TailGuardScout
 from app.engine.forensics import Verdict
+from app.security import sanitize_error_message, validate_solana_pubkey
 from app.solana.anchor_guard import AnchorPolicyClient
 from app.solana.jupiter import JupiterRouter
 
 ACTIONS_HEADERS = {
     "X-Action-Version": "2.1.3",
-    "X-Blockchain-Ids": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    "X-Blockchain-Ids": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1,solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, Content-Encoding, Accept-Encoding",
 }
 
-BLINK_ICON_URL = "https://raw.githubusercontent.com/solana-labs/token-list/main/assets/mainnet/So11111111111111111111111111111111111111112/logo.png"
+BLINK_ICON_URL = "https://tailguard-web.vercel.app/brand/app-icon-192.png"
 
 
 class ActionPostBody(BaseModel):
@@ -51,12 +52,15 @@ def build_blinks_router(
 
     @router.get("/api/actions/tailguard/{token_address}")
     async def get_token_blink(token_address: str, request: Request) -> JSONResponse:
+        mint = validate_solana_pubkey(token_address, "token_address")
         try:
-            report = await scout.inspect_token_address(token_address.strip(), use_llm=False)
+            report = await scout.inspect_token_address(mint, use_llm=False)
         except ValueError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"CoinGecko audit failed: {exc}") from exc
+            raise HTTPException(
+                status_code=502, detail=f"CoinGecko audit failed: {sanitize_error_message(exc)}"
+            ) from exc
 
         d = report.dossier
         h = report.hedge
@@ -132,17 +136,21 @@ def build_blinks_router(
         mode: str = Query(default="buy"),
         amount_usd: float = Query(default=25.0, ge=0.0),
     ) -> JSONResponse:
+        mint = validate_solana_pubkey(token_address, "token_address")
+        account = validate_solana_pubkey(body.account, "account")
         try:
-            report = await scout.inspect_token_address(token_address.strip(), use_llm=False)
+            report = await scout.inspect_token_address(mint, use_llm=False)
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"CoinGecko audit failed: {exc}") from exc
+            raise HTTPException(
+                status_code=502, detail=f"CoinGecko audit failed: {sanitize_error_message(exc)}"
+            ) from exc
 
         d = report.dossier
         h = report.hedge
 
         if mode == "log_audit":
             unsigned = await anchor_client.build_record_audit_tx(
-                owner=body.account,
+                owner=account,
                 dossier=d,
                 trade_amount_usd=amount_usd,
                 is_defensive_hedge=False,
@@ -163,7 +171,7 @@ def build_blinks_router(
                 policy_gate=scout.policy_gate,
                 dossier=d,
                 amount_usd=max(1.0, amount_usd),
-                user_public_key=body.account,
+                user_public_key=account,
                 side="hedge",
                 output_mint_override=h.target_solana_mint,
             )
@@ -182,7 +190,7 @@ def build_blinks_router(
             policy_gate=scout.policy_gate,
             dossier=d,
             amount_usd=max(1.0, amount_usd),
-            user_public_key=body.account,
+            user_public_key=account,
             side="buy",
         )
         if not res.approved:

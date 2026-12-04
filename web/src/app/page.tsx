@@ -27,7 +27,7 @@ import {
   Verdict,
 } from "@/lib/api";
 import {
-  getPhantomProvider,
+  connectSolanaWallet,
   signAndSendBase64Tx,
   solscanAccountUrl,
   solscanTxUrl,
@@ -95,6 +95,7 @@ export default function TailGuardApp() {
 
   // Wallet & Solana execution results
   const [walletAddr, setWalletAddr] = useState("");
+  const [solBalance, setSolBalance] = useState<number | null>(null);
   const [swapResult, setSwapResult] = useState<GuardedSwapResult | null>(null);
   const [blinkCard, setBlinkCard] = useState<BlinkCard | null>(null);
   const [blinkCopied, setBlinkCopied] = useState(false);
@@ -169,18 +170,32 @@ export default function TailGuardApp() {
     return null;
   }
 
-  const connectWallet = async () => {
-    const provider = getPhantomProvider();
-    if (provider) {
-      try {
-        const res = await provider.connect();
-        setWalletAddr(res.publicKey.toString());
-        return;
-      } catch {
-        // user rejected or locked; fall through
-      }
+  const syncWalletBalance = useCallback(async (addr: string) => {
+    if (!addr) {
+      setSolBalance(null);
+      return;
     }
-    setWalletAddr("11111111111111111111111111111111");
+    try {
+      const res = await tailguardApi.getSolanaBalance(addr);
+      setSolBalance(res.sol_balance);
+    } catch {
+      setSolBalance(null);
+    }
+  }, []);
+
+  const connectWallet = async () => {
+    setErrorMsg(null);
+    try {
+      const conn = await connectSolanaWallet();
+      setWalletAddr(conn.address);
+      await syncWalletBalance(conn.address);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "No Solana wallet extension found. Install Phantom, Solflare, or Backpack on Devnet."
+      );
+    }
   };
 
   const toggleKillSwitch = async () => {
@@ -258,8 +273,15 @@ export default function TailGuardApp() {
     setErrorMsg(null);
     setAnchorSig(null);
     try {
+      let owner = walletAddr;
+      if (!owner) {
+        const conn = await connectSolanaWallet();
+        owner = conn.address;
+        setWalletAddr(owner);
+        await syncWalletBalance(owner);
+      }
       const tx = await tailguardApi.buildAnchorAuditTx({
-        owner: walletAddr || "11111111111111111111111111111111",
+        owner,
         token_address: selected.dossier.token_address,
         trade_amount_usd: Number(amountUsd) || 100,
       });
@@ -373,9 +395,11 @@ export default function TailGuardApp() {
             <button
               type="button"
               onClick={connectWallet}
-              className="min-h-[40px] rounded-xl bg-[#14F195] px-4 py-1.5 text-xs font-semibold text-[#08090D] transition hover:bg-[#2BF5A1]"
+              className="min-h-[40px] rounded-xl bg-[#14F195] px-4 py-1.5 font-data text-xs font-semibold text-[#08090D] transition hover:bg-[#2BF5A1]"
             >
-              {walletAddr ? shortAddr(walletAddr) : "Connect wallet"}
+              {walletAddr
+                ? `${shortAddr(walletAddr)}${solBalance !== null ? ` · ${solBalance.toFixed(2)} SOL` : ""}`
+                : "Connect wallet"}
             </button>
           </div>
         </div>
@@ -435,7 +459,15 @@ export default function TailGuardApp() {
         )}
 
         {tab === "redteam" && <RedTeamTab />}
-        {tab === "x402" && <X402PolicyTab />}
+        {tab === "x402" && (
+          <X402PolicyTab
+            connectedWallet={walletAddr}
+            onWalletConnected={(addr) => {
+              setWalletAddr(addr);
+              syncWalletBalance(addr);
+            }}
+          />
+        )}
 
         {tab === "swap" && (
           <div className="mx-auto grid max-w-6xl items-start gap-8 lg:grid-cols-12">

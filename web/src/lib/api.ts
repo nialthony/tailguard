@@ -254,6 +254,15 @@ export interface UnsignedAnchorTx {
   cluster: string;
 }
 
+export interface UnsignedX402PaymentTx {
+  payer: string;
+  pay_to: string;
+  lamports: number;
+  sol_amount: number;
+  cluster: string;
+  transaction_base64: string;
+}
+
 export interface AnchorPolicyState {
   program_id: string;
   owner: string;
@@ -344,8 +353,21 @@ export const tailguardApi = {
     }),
   getBlink: (tokenAddress: string) =>
     apiFetch<BlinkCard>(`/api/actions/tailguard/${encodeURIComponent(tokenAddress)}`),
+  getSolanaBalance: (address: string) =>
+    apiFetch<{ address: string; cluster: string; sol_balance: number }>(
+      `/api/v1/solana/balance/${encodeURIComponent(address)}`
+    ),
   buildAnchorInitTx: (payload: { owner: string; agent_signer?: string }) =>
     apiFetch<UnsignedAnchorTx>("/api/v1/solana/anchor/init-tx", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  buildAnchorUpdatePolicyTx: (payload: {
+    owner: string;
+    agent_signer?: string;
+    policy: PolicyThresholds;
+  }) =>
+    apiFetch<UnsignedAnchorTx>("/api/v1/solana/anchor/update-policy-tx", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -353,6 +375,11 @@ export const tailguardApi = {
     apiFetch<UnsignedAnchorTx>("/api/v1/solana/anchor/kill-switch-tx", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+  buildX402PaymentTx: (payer: string) =>
+    apiFetch<UnsignedX402PaymentTx>("/api/v1/x402/build-payment-tx", {
+      method: "POST",
+      body: JSON.stringify({ payer }),
     }),
   buildAnchorAuditTx: (payload: {
     owner: string;

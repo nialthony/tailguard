@@ -2,21 +2,51 @@
 
 import { VersionedTransaction } from "@solana/web3.js";
 
-export interface PhantomProvider {
+export interface SolanaWalletProvider {
   isPhantom?: boolean;
+  isSolflare?: boolean;
+  isBackpack?: boolean;
   publicKey?: { toString: () => string };
-  connect: () => Promise<{ publicKey: { toString: () => string } }>;
+  connect: () => Promise<{ publicKey?: { toString: () => string } } | void>;
   disconnect?: () => Promise<void>;
   signAndSendTransaction?: (
     transaction: VersionedTransaction
-  ) => Promise<{ signature: string }>;
+  ) => Promise<{ signature: string } | string>;
 }
 
-export function getPhantomProvider(): PhantomProvider | null {
+export function getSolanaWalletProvider(): {
+  provider: SolanaWalletProvider;
+  name: string;
+} | null {
   if (typeof window === "undefined") return null;
-  const w = window as unknown as { solana?: PhantomProvider; phantom?: { solana?: PhantomProvider } };
-  const provider = w.phantom?.solana ?? w.solana ?? null;
-  return provider?.connect ? provider : null;
+  const w = window as unknown as {
+    phantom?: { solana?: SolanaWalletProvider };
+    solflare?: SolanaWalletProvider;
+    backpack?: { solana?: SolanaWalletProvider };
+    solana?: SolanaWalletProvider;
+  };
+  if (w.phantom?.solana?.connect) return { provider: w.phantom.solana, name: "Phantom" };
+  if (w.solflare?.connect) return { provider: w.solflare, name: "Solflare" };
+  if (w.backpack?.solana?.connect) return { provider: w.backpack.solana, name: "Backpack" };
+  if (w.solana?.connect) return { provider: w.solana, name: "Solana Wallet" };
+  return null;
+}
+
+export async function connectSolanaWallet(): Promise<{ address: string; walletName: string }> {
+  const detected = getSolanaWalletProvider();
+  if (!detected) {
+    throw new Error(
+      "No Solana wallet extension found. Install Phantom, Solflare, or Backpack and switch it to Solana Devnet."
+    );
+  }
+  const res = await detected.provider.connect();
+  const pk =
+    (res && typeof res === "object" && "publicKey" in res ? res.publicKey?.toString() : null) ||
+    detected.provider.publicKey?.toString();
+  if (!pk) {
+    throw new Error(`${detected.name} did not return a public key.`);
+  }
+  return { address: pk, walletName: detected.name };
 }
 
 export function base64ToUint8Array(b64: string): Uint8Array {
@@ -29,21 +59,22 @@ export function base64ToUint8Array(b64: string): Uint8Array {
 }
 
 export async function signAndSendBase64Tx(txBase64: string): Promise<string> {
-  const provider = getPhantomProvider();
-  if (!provider || !provider.signAndSendTransaction) {
+  const detected = getSolanaWalletProvider();
+  if (!detected || !detected.provider.signAndSendTransaction) {
     throw new Error(
-      "Phantom wallet was not detected. Install Phantom and switch its network to Solana Devnet to sign onchain."
+      "No Solana wallet capable of signing transactions was detected. Install Phantom or Solflare and switch to Solana Devnet."
     );
   }
-  if (!provider.publicKey) {
-    await provider.connect();
+  if (!detected.provider.publicKey) {
+    await detected.provider.connect();
   }
   const vtx = VersionedTransaction.deserialize(base64ToUint8Array(txBase64));
-  const res = await provider.signAndSendTransaction(vtx);
-  if (!res?.signature) {
-    throw new Error("Wallet did not return a transaction signature.");
+  const res = await detected.provider.signAndSendTransaction(vtx);
+  const sig = typeof res === "string" ? res : res?.signature;
+  if (!sig) {
+    throw new Error(`${detected.name} did not return a transaction signature.`);
   }
-  return res.signature;
+  return sig;
 }
 
 export function solscanTxUrl(signature: string, cluster = "devnet"): string {
@@ -55,4 +86,3 @@ export function solscanAccountUrl(address: string, cluster = "devnet"): string {
   const suffix = cluster === "mainnet-beta" ? "" : `?cluster=${encodeURIComponent(cluster)}`;
   return `https://solscan.io/account/${address}${suffix}`;
 }
-

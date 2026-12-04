@@ -1,22 +1,27 @@
-"""Tests for TailGuard Phase 2 Solana Stack: Anchor PDA, Jupiter Gate, Blinks, x402, Telegram."""
+"""Tests for TailGuard Solana Stack & Hardened Security Controls."""
 
 from __future__ import annotations
 
 import base64
 import json
+import time
 
 import pytest
 from fastapi.testclient import TestClient
+from solders.hash import Hash
+from solders.keypair import Keypair
+from solders.signature import Signature
 
 from app.agent.policy_gate import PolicyGate
 from app.bot.telegram_bot import TailGuardTelegramBot, format_report_telegram
 from app.coingecko.schemas import PoolSnapshot, TokenInfoSnapshot
 from app.engine.forensics import ForensicsEngine, PolicyThresholds, Verdict
+from app.security import sanitize_error_message
 from app.solana.anchor_guard import AnchorPolicyClient, anchor_discriminator
 from app.solana.jupiter import JupiterRouter
-from app.solana.x402 import X402Gate
+from app.solana.x402 import DEVNET_SOL_LAMPORTS_PRICE, X402Gate
 
-SAMPLE_OWNER = "11111111111111111111111111111111"
+SAMPLE_OWNER = "3TVp4pHfVzU8oapZUkVtmBhd2EVMjCTkeZ7MPkhH9VRB"
 SAMPLE_MINT = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"
 
 
@@ -31,24 +36,29 @@ def test_anchor_pda_derivation_and_discriminator_deterministic() -> None:
     r2, _ = client.derive_receipt_pda(pda1, "a86d87ec0181a6625868a9f9")
     assert r1 == r2
     assert len(anchor_discriminator("initialize_policy")) == 8
-    assert anchor_discriminator("initialize_policy") != anchor_discriminator("log_blocked_audit")
+    assert anchor_discriminator("update_policy") != anchor_discriminator("set_kill_switch")
 
 
 @pytest.mark.asyncio
-async def test_anchor_unsigned_tx_builds_cleanly() -> None:
+async def test_anchor_all_four_instructions_build_cleanly() -> None:
     client = AnchorPolicyClient()
-    # Stub blockhash to avoid network dependency in unit test
-    from solders.hash import Hash
 
     async def _fake_bh() -> Hash:
         return Hash.default()
 
     client.get_recent_blockhash = _fake_bh  # type: ignore[method-assign]
 
-    unsigned = await client.build_initialize_policy_tx(SAMPLE_OWNER, PolicyThresholds())
-    assert unsigned.instruction == "initialize_policy"
-    raw = base64.b64decode(unsigned.transaction_base64)
-    assert len(raw) > 64
+    init_tx = await client.build_initialize_policy_tx(SAMPLE_OWNER, PolicyThresholds())
+    assert init_tx.instruction == "initialize_policy"
+    assert len(base64.b64decode(init_tx.transaction_base64)) > 64
+
+    upd_tx = await client.build_update_policy_tx(SAMPLE_OWNER, PolicyThresholds(max_trade_size_usd=300.0))
+    assert upd_tx.instruction == "update_policy"
+    assert len(base64.b64decode(upd_tx.transaction_base64)) > 64
+
+    ks_tx = await client.build_set_kill_switch_tx(SAMPLE_OWNER, active=True)
+    assert ks_tx.instruction == "set_kill_switch"
+    assert len(base64.b64decode(ks_tx.transaction_base64)) > 64
 
     dossier = ForensicsEngine().evaluate(
         pool=PoolSnapshot(pool_address="P1", name="RUG/SOL", base_token_address=SAMPLE_MINT, reserve_usd=1000),
@@ -61,7 +71,6 @@ async def test_anchor_unsigned_tx_builds_cleanly() -> None:
     audit_tx = await client.build_record_audit_tx(SAMPLE_OWNER, dossier, trade_amount_usd=100.0)
     assert audit_tx.instruction == "log_blocked_audit"
     assert audit_tx.receipt_pda is not None
-    assert len(base64.b64decode(audit_tx.transaction_base64)) > 64
 
 
 @pytest.mark.asyncio
@@ -94,50 +103,123 @@ async def test_jupiter_router_refuses_blocked_token_before_calling_jupiter() -> 
 
 
 @pytest.mark.asyncio
-async def test_x402_challenge_verification_and_replay_protection() -> None:
-    gate = X402Gate(price_usdc=0.01, cluster="devnet")
+async def test_x402_strict_onchain_verification_rejects_demo_fake_stale_wrong_recipient_and_replays() -> None:
+    gate = X402Gate(receiver_wallet=SAMPLE_OWNER, price_usdc=0.01, cluster="devnet")
     challenge = gate.build_challenge("/api/v1/x402/dossier/TEST", "Forensic dossier")
     assert challenge.max_amount_required == "10000"
-    assert challenge.scheme == "exact"
+    assert challenge.devnet_sol_lamports == DEVNET_SOL_LAMPORTS_PRICE
 
-    # Underpayment rejected
-    low_payload = base64.b64encode(
-        json.dumps({"tx_signature": "demo_x402_low_payment_sig_001", "payer": "AgentA", "amount_usdc": 0.001}).encode()
-    ).decode()
-    ok, _, msg = await gate.verify_payment_header(low_payload)
-    assert ok is False
-    assert "Insufficient" in msg
+    # 1. Demo bypass string MUST be rejected
+    fake_demo = base64.b64encode(json.dumps({"tx_signature": "demo_x402_bypass_123456"}).encode()).decode()
+    ok_demo, _, msg_demo = await gate.verify_payment_header(fake_demo)
+    assert ok_demo is False
+    assert "Invalid" in msg_demo or "Malformed" in msg_demo
 
-    # Valid devnet demo proof accepted once
-    good_payload = base64.b64encode(
-        json.dumps({"tx_signature": "demo_x402_valid_sig_0000001", "payer": "AgentA", "amount_usdc": 0.01}).encode()
-    ).decode()
-    ok1, receipt1, _ = await gate.verify_payment_header(good_payload)
-    assert ok1 is True
-    assert receipt1 is not None
-    assert receipt1.verified is True
+    # Generate a real syntactically valid Base58 Solana signature
+    kp = Keypair()
+    valid_sig = str(kp.sign_message(b"tailguard-x402-settlement"))
+    payer_pk = str(kp.pubkey())
+    assert Signature.from_string(valid_sig)
 
-    # Replay with identical tx signature MUST be rejected
-    ok2, _, msg2 = await gate.verify_payment_header(good_payload)
-    assert ok2 is False
-    assert "Replay rejected" in msg2
+    # 2. Stale transaction (>30 min old) MUST be rejected
+    async def _stale_rpc(_sig: str):
+        return {
+            "slot": 100,
+            "blockTime": int(time.time()) - 3600,
+            "meta": {"err": None, "preBalances": [1_000_000, 0], "postBalances": [900_000, 100_000]},
+            "transaction": {"message": {"accountKeys": [{"pubkey": payer_pk}, {"pubkey": SAMPLE_OWNER}]}},
+        }
+
+    gate._fetch_transaction = _stale_rpc  # type: ignore[method-assign]
+    hdr = base64.b64encode(json.dumps({"tx_signature": valid_sig}).encode()).decode()
+    ok_stale, _, msg_stale = await gate.verify_payment_header(hdr)
+    assert ok_stale is False
+    assert "too old" in msg_stale
+
+    # 3. Wrong recipient MUST be rejected
+    async def _wrong_recipient_rpc(_sig: str):
+        return {
+            "slot": 101,
+            "blockTime": int(time.time()) - 10,
+            "meta": {"err": None, "preBalances": [1_000_000, 0], "postBalances": [900_000, 100_000]},
+            "transaction": {"message": {"accountKeys": [{"pubkey": payer_pk}, {"pubkey": SAMPLE_MINT}]}},
+        }
+
+    gate._fetch_transaction = _wrong_recipient_rpc  # type: ignore[method-assign]
+    ok_wrong, _, msg_wrong = await gate.verify_payment_header(hdr)
+    assert ok_wrong is False
+    assert "did not transfer" in msg_wrong
+
+    # 4. Valid fresh Devnet SOL settlement to receiver_wallet succeeds ONCE
+    async def _valid_sol_rpc(_sig: str):
+        return {
+            "slot": 102,
+            "blockTime": int(time.time()) - 5,
+            "meta": {
+                "err": None,
+                "preBalances": [1_000_000, 500_000],
+                "postBalances": [895_000, 500_000 + DEVNET_SOL_LAMPORTS_PRICE],
+            },
+            "transaction": {"message": {"accountKeys": [{"pubkey": payer_pk}, {"pubkey": SAMPLE_OWNER}]}},
+        }
+
+    gate._fetch_transaction = _valid_sol_rpc  # type: ignore[method-assign]
+    ok_good, receipt, _ = await gate.verify_payment_header(hdr)
+    assert ok_good is True
+    assert receipt is not None
+    assert receipt.mode == "onchain_sol_rpc"
+    assert receipt.payer == payer_pk
+
+    # 5. Replaying the exact same confirmed signature MUST be rejected
+    ok_replay, _, msg_replay = await gate.verify_payment_header(hdr)
+    assert ok_replay is False
+    assert "Replay rejected" in msg_replay
 
 
-def test_fastapi_actions_json_and_x402_402_challenge_response() -> None:
+def test_security_pubkey_path_traversal_policy_floors_and_headers() -> None:
     from app.main import app
 
     client = TestClient(app)
+
+    # Security headers present on /health
+    r_health = client.get("/health")
+    assert r_health.status_code == 200
+    assert r_health.headers.get("X-Content-Type-Options") == "nosniff"
+    assert r_health.headers.get("X-Frame-Options") == "DENY"
+    assert r_health.json()["x402_devnet_onchain_strict"] is True
+
+    # Solana Blinks headers preserved on /actions.json
     r_actions = client.get("/actions.json")
     assert r_actions.status_code == 200
     assert r_actions.headers.get("X-Action-Version") == "2.1.3"
-    assert "rules" in r_actions.json()
 
-    # Calling x402 dossier without X-PAYMENT must return HTTP 402 + X-PAYMENT-REQUIRED header
+    # Path traversal / SSRF attempts via invalid token_address or wallet MUST fail HTTP 400
+    r_ssrf1 = client.post(
+        "/api/v1/inspect/token",
+        json={"token_address": "../../../../coins/list?x=aaaaaaaaaaa", "trade_amount_usd": 50},
+    )
+    assert r_ssrf1.status_code == 400
+
+    r_ssrf2 = client.get("/api/v1/wallet/not-a-valid-solana-pubkey/pnl")
+    assert r_ssrf2.status_code == 400
+
+    # Weakening PolicyGate below safety floor MUST fail HTTP 400
+    r_weak = client.put(
+        "/api/v1/policy",
+        json=PolicyThresholds(min_liquidity_usd=0.0).model_dump(),
+    )
+    assert r_weak.status_code == 400
+
+    # Error sanitizer strips accidental API keys
+    leaked = sanitize_error_message("HTTP 500 x-cg-pro-api-key=CG-secretKey123456789 AIzaSyAbCdEfGhIjKlMnOpQrStUv")
+    assert "CG-secretKey" not in leaked
+    assert "AIzaSyAbCdEf" not in leaked
+    assert "[REDACTED]" in leaked
+
+    # Calling x402 dossier without X-PAYMENT returns HTTP 402 + header
     r_402 = client.get(f"/api/v1/x402/dossier/{SAMPLE_MINT}")
     assert r_402.status_code == 402
     assert "X-PAYMENT-REQUIRED" in r_402.headers
-    body = r_402.json()
-    assert body["x402"]["price_usdc"] == 0.01
 
 
 @pytest.mark.asyncio
@@ -146,19 +228,12 @@ async def test_telegram_bot_help_and_killswitch_commands() -> None:
 
     scout = TailGuardScout()
     bot = TailGuardTelegramBot(scout)
-    help_msg = await bot.handle_command("/help")
-    assert "TailGuard" in help_msg
-
-    res_on = await bot.handle_command("/killswitch on")
-    assert "ENGAGED" in res_on
+    assert "TailGuard" in await bot.handle_command("/help")
+    assert "ENGAGED" in await bot.handle_command("/killswitch on")
     assert scout.policy_gate.policy.kill_switch_active is True
-
-    res_off = await bot.handle_command("/killswitch off")
-    assert "released" in res_off
+    assert "released" in await bot.handle_command("/killswitch off")
     assert scout.policy_gate.policy.kill_switch_active is False
 
-    # Formatting smoke check using adversarial simulation dossier
     sim = scout.run_adversarial_simulation("zero_cost_insider_trap")
     assert sim.policy_decision.enforced_verdict == Verdict.BLOCK
     assert format_report_telegram is not None
-

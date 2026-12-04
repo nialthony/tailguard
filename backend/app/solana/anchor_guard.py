@@ -94,6 +94,12 @@ class AnchorPolicyClient:
             resp.raise_for_status()
             return resp.json()
 
+    async def get_sol_balance(self, address: str) -> float:
+        pk = Pubkey.from_string(address)
+        data = await self._rpc("getBalance", [str(pk), {"commitment": "confirmed"}])
+        lamports = int(((data.get("result") or {}).get("value")) or 0)
+        return round(lamports / 1_000_000_000, 6)
+
     async def get_recent_blockhash(self) -> Hash:
         data = await self._rpc("getLatestBlockhash", [{"commitment": "confirmed"}])
         bh = ((data.get("result") or {}).get("value") or {}).get("blockhash")
@@ -191,6 +197,46 @@ class AnchorPolicyClient:
         tx = VersionedTransaction.populate(msg, [Signature.default()])  # unsigned placeholder sig
         return UnsignedAnchorTx(
             instruction="initialize_policy",
+            program_id=str(self.program_id),
+            policy_pda=str(policy_pda),
+            transaction_base64=base64.b64encode(bytes(tx)).decode("ascii"),
+            cluster=self.cluster,
+        )
+
+    async def build_update_policy_tx(
+        self,
+        owner: str,
+        policy: PolicyThresholds,
+        agent_signer: str | None = None,
+    ) -> UnsignedAnchorTx:
+        owner_pk = Pubkey.from_string(owner)
+        agent_pk = Pubkey.from_string(agent_signer or owner)
+        policy_pda, _ = self.derive_policy_pda(owner)
+
+        ix_data = (
+            anchor_discriminator("update_policy")
+            + bytes(agent_pk)
+            + struct.pack(
+                "<QQQH",
+                int(round(policy.max_trade_size_usd * 100)),
+                int(round(policy.daily_spend_cap_usd * 100)),
+                int(round(policy.min_liquidity_usd)),
+                int(round(policy.max_top10_non_lp_pct * 100)),
+            )
+        )
+        ix = Instruction(
+            program_id=self.program_id,
+            accounts=[
+                AccountMeta(pubkey=owner_pk, is_signer=True, is_writable=False),
+                AccountMeta(pubkey=policy_pda, is_signer=False, is_writable=True),
+            ],
+            data=ix_data,
+        )
+        bh = await self.get_recent_blockhash()
+        msg = MessageV0.try_compile(owner_pk, [ix], [], bh)
+        tx = VersionedTransaction.populate(msg, [Signature.default()])
+        return UnsignedAnchorTx(
+            instruction="update_policy",
             program_id=str(self.program_id),
             policy_pda=str(policy_pda),
             transaction_base64=base64.b64encode(bytes(tx)).decode("ascii"),
