@@ -166,10 +166,6 @@ export default function TailGuardApp() {
     setTourOpen(true);
   };
 
-  if (!mounted) {
-    return null;
-  }
-
   const syncWalletBalance = useCallback(async (addr: string) => {
     if (!addr) {
       setSolBalance(null);
@@ -182,6 +178,10 @@ export default function TailGuardApp() {
       setSolBalance(null);
     }
   }, []);
+
+  if (!mounted) {
+    return null;
+  }
 
   const connectWallet = async () => {
     setErrorMsg(null);
