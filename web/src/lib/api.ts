@@ -95,6 +95,7 @@ export interface ForensicDossier {
   pool_address: string;
   symbol: string;
   name: string;
+  image_url?: string | null;
   dex: string;
   pair_name: string;
   generated_at: string;
@@ -120,6 +121,7 @@ export interface RWABenchmarkRow {
   symbol: string;
   name: string;
   asset_type: string;
+  image_url?: string | null;
   current_price_usd: number;
   market_cap_usd: number;
   volume_24h_usd: number;
@@ -135,6 +137,7 @@ export interface HedgeRecommendation {
   target_rwa_id: string;
   target_symbol: string;
   target_name: string;
+  target_image_url?: string | null;
   target_solana_mint: string;
   target_price_usd: number;
   rationale: string;
@@ -366,6 +369,8 @@ export const tailguardApi = {
     apiFetch<{ count: number; benchmarks: RWABenchmarkRow[]; receipt: RawDataReceipt }>(
       "/api/v1/rwas/benchmarks?limit=15"
     ),
+  assetLogos: () =>
+    apiFetch<{ logos: Record<string, string>; receipt: RawDataReceipt }>("/api/v1/assets/logos"),
   walletPnl: (walletAddress: string) =>
     apiFetch<WalletPnLResponse>(`/api/v1/wallet/${encodeURIComponent(walletAddress)}/pnl`),
   getPolicy: () => apiFetch<PolicyThresholds>("/api/v1/policy"),

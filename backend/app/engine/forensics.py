@@ -108,6 +108,7 @@ class ForensicDossier(BaseModel):
     pool_address: str
     symbol: str
     name: str
+    image_url: str | None = None
     dex: str
     pair_name: str
     generated_at: datetime
@@ -494,6 +495,7 @@ class ForensicsEngine:
             pool_address=pool.pool_address,
             symbol=token_info.symbol or pool.name.split("/")[0].strip(),
             name=token_info.name or pool.name,
+            image_url=token_info.image_url,
             dex=pool.dex,
             pair_name=pool.name,
             generated_at=datetime.now(timezone.utc),

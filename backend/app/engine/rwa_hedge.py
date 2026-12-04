@@ -47,6 +47,7 @@ class RWABenchmarkRow(BaseModel):
     symbol: str
     name: str
     asset_type: str
+    image_url: str | None = None
     current_price_usd: float
     market_cap_usd: float
     volume_24h_usd: float
@@ -62,6 +63,7 @@ class HedgeRecommendation(BaseModel):
     target_rwa_id: str
     target_symbol: str
     target_name: str
+    target_image_url: str | None = None
     target_solana_mint: str
     target_price_usd: float
     rationale: str
@@ -96,6 +98,7 @@ class RWAHedgeAnalyzer:
                     symbol=asset.symbol.upper(),
                     name=asset.name,
                     asset_type=asset.asset_type,
+                    image_url=asset.image_url,
                     current_price_usd=round(asset.current_price_usd, 4),
                     market_cap_usd=round(asset.market_cap_usd, 2),
                     volume_24h_usd=round(asset.volume_24h_usd, 2),
@@ -136,6 +139,7 @@ class RWAHedgeAnalyzer:
             target_id = chosen.id
             target_symbol = chosen.symbol
             target_name = chosen.name
+            target_image_url = chosen.image_url
             target_mint = chosen.solana_mint or SOLANA_HEDGE_MINTS["usdc"]["mint"]
             target_price = chosen.current_price_usd
             range_note = f"{chosen.intraday_range_pct:.2f}% 24h range"
@@ -143,6 +147,7 @@ class RWAHedgeAnalyzer:
             target_id = "usdc"
             target_symbol = "USDC"
             target_name = "USD Coin"
+            target_image_url = None
             target_mint = SOLANA_HEDGE_MINTS["usdc"]["mint"]
             target_price = 1.0
             range_note = "0.01% 24h range"
@@ -160,6 +165,7 @@ class RWAHedgeAnalyzer:
             target_rwa_id=target_id,
             target_symbol=target_symbol,
             target_name=target_name,
+            target_image_url=target_image_url,
             target_solana_mint=target_mint,
             target_price_usd=target_price,
             rationale=rationale,

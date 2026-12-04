@@ -249,6 +249,16 @@ async def wallet_pnl(wallet_address: str) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=f"Wallet PnL lookup failed: {exc}") from exc
 
 
+@app.get("/api/v1/assets/logos")
+async def asset_logos() -> dict[str, Any]:
+    """Returns official CoinGecko token logos for core Solana and RWA assets."""
+    try:
+        logos, receipt = await scout.cg.get_canonical_logos()
+        return {"logos": logos, "receipt": receipt.model_dump()}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"CoinGecko logo fetch failed: {exc}") from exc
+
+
 @app.get("/api/v1/rwas/benchmarks")
 async def rwa_benchmarks(limit: int = Query(default=15, ge=1, le=30)) -> dict[str, Any]:
     try:

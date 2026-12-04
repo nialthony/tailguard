@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { RefreshIcon } from "@/components/Icons";
 import { McpConsoleCard } from "@/components/McpConsoleCard";
+import { TokenAvatar } from "@/components/TokenAvatar";
 import {
   fmtUsd,
   RawDataReceipt,
@@ -121,9 +122,14 @@ export function RwaWalletTab({
                 return (
                   <tr key={d.pool_address} className="transition hover:bg-[#191F2E]/60">
                     <td className="py-3.5 pr-4">
-                      <div className="font-semibold text-white">{d.symbol}</div>
-                      <div className="font-data text-xs text-[#8E98AD]">
-                        {d.pair_name} · {d.dex}
+                      <div className="flex items-center gap-2.5">
+                        <TokenAvatar src={d.image_url} symbol={d.symbol} size={28} />
+                        <div>
+                          <div className="font-semibold text-white">{d.symbol}</div>
+                          <div className="font-data text-xs text-[#8E98AD]">
+                            {d.pair_name} · {d.dex}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="py-3.5 pr-4 text-right font-data text-xs text-[#CBD5E1]">
@@ -222,10 +228,15 @@ export function RwaWalletTab({
                 {rwas.map((row) => (
                   <tr key={row.id} className="hover:bg-[#191F2E]/50">
                     <td className="py-3 pr-3">
-                      <div className="font-semibold text-white">{row.name}</div>
-                      <div className="font-data text-[11px] text-[#8E98AD]">
-                        {row.symbol}
-                        {row.solana_mint ? " · Solana route ready" : ""}
+                      <div className="flex items-center gap-2.5">
+                        <TokenAvatar src={row.image_url} symbol={row.symbol} size={24} />
+                        <div>
+                          <div className="font-semibold text-white">{row.name}</div>
+                          <div className="font-data text-[11px] text-[#8E98AD]">
+                            {row.symbol}
+                            {row.solana_mint ? " · Solana route ready" : ""}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="py-3 pr-3 capitalize text-[#CBD5E1]">{row.asset_type}</td>

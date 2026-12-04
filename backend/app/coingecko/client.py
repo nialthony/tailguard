@@ -261,3 +261,28 @@ class CoinGeckoAnalystClient:
         )
         return (payload if isinstance(payload, list) else []), receipt
 
+    async def get_canonical_logos(self) -> tuple[dict[str, str], RawDataReceipt]:
+        """Fetches official CoinGecko asset logos for USDC, SOL, JUP, BONK, Gold, and Berkshire xStock."""
+        path = "/coins/markets"
+        ids = "usd-coin,solana,jupiter-exchange-solana,bonk,pax-gold,berkshire-hathaway-xstock"
+        payload, receipt = await self._request(
+            path,
+            params={"vs_currency": "usd", "ids": ids, "per_page": 20},
+            ttl=3600.0,
+        )
+        id_to_symbol = {
+            "usd-coin": "USDC",
+            "solana": "SOL",
+            "jupiter-exchange-solana": "JUP",
+            "bonk": "BONK",
+            "pax-gold": "XAU",
+            "berkshire-hathaway-xstock": "BRK.Bx",
+        }
+        logos: dict[str, str] = {}
+        for item in payload if isinstance(payload, list) else []:
+            cid = item.get("id", "")
+            img = item.get("image")
+            if cid in id_to_symbol and isinstance(img, str) and img:
+                logos[id_to_symbol[cid]] = img
+        return logos, receipt
+

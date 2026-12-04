@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CloseIcon, SearchGlassIcon } from "@/components/Icons";
+import { TokenAvatar } from "@/components/TokenAvatar";
 import { fmtUsd, ScoutReport, shortAddr, Verdict } from "@/lib/api";
 
 interface TokenPickerModalProps {
@@ -9,6 +10,7 @@ interface TokenPickerModalProps {
   onClose: () => void;
   feed: ScoutReport[];
   loadingFeed: boolean;
+  canonicalLogos: Record<string, string>;
   onSelectReport: (report: ScoutReport) => void;
   onInspectAddress: (mintAddress: string) => void;
 }
@@ -30,6 +32,7 @@ export function TokenPickerModal({
   onClose,
   feed,
   loadingFeed,
+  canonicalLogos,
   onSelectReport,
   onInspectAddress,
 }: TokenPickerModalProps) {
@@ -102,7 +105,7 @@ export function TokenPickerModal({
           </div>
         </div>
 
-        {/* Quick well-known Solana tokens */}
+        {/* Quick well-known Solana tokens with CoinGecko logos */}
         <div className="mt-3 flex flex-wrap gap-2">
           {QUICK_MINTS.map((t) => (
             <button
@@ -112,9 +115,10 @@ export function TokenPickerModal({
                 onInspectAddress(t.mint);
                 onClose();
               }}
-              className="min-h-[36px] rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-1.5 text-xs font-medium text-[#CBD5E1] transition hover:border-[#2E374E] hover:bg-[#191F2E] hover:text-white"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-1.5 text-xs font-medium text-[#CBD5E1] transition hover:border-[#2E374E] hover:bg-[#191F2E] hover:text-white"
             >
-              {t.symbol}
+              <TokenAvatar src={canonicalLogos[t.symbol]} symbol={t.symbol} size={18} />
+              <span>{t.symbol}</span>
             </button>
           ))}
         </div>
@@ -163,13 +167,16 @@ export function TokenPickerModal({
                   }}
                   className="flex min-h-[56px] w-full items-center justify-between rounded-xl px-3 py-2 text-left transition hover:bg-[#191F2E]"
                 >
-                  <div className="min-w-0 pr-3">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-semibold text-white">{d.symbol}</span>
-                      <span className="text-xs text-[#8E98AD]">{d.dex}</span>
-                    </div>
-                    <div className="font-data truncate text-xs text-[#8E98AD]">
-                      {shortAddr(d.token_address)} · Liq {fmtUsd(d.metrics.liquidity_usd, true)}
+                  <div className="flex min-w-0 items-center gap-2.5 pr-3">
+                    <TokenAvatar src={d.image_url} symbol={d.symbol} size={28} />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-semibold text-white">{d.symbol}</span>
+                        <span className="text-xs text-[#8E98AD]">{d.dex}</span>
+                      </div>
+                      <div className="font-data truncate text-xs text-[#8E98AD]">
+                        {shortAddr(d.token_address)} · Liq {fmtUsd(d.metrics.liquidity_usd, true)}
+                      </div>
                     </div>
                   </div>
                   <div className="shrink-0 text-right">

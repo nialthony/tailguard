@@ -8,8 +8,10 @@ import {
   RefreshIcon,
   SwapDownIcon,
 } from "@/components/Icons";
+import { OnboardingTour, TOUR_STEPS } from "@/components/OnboardingTour";
 import { RedTeamTab } from "@/components/RedTeamTab";
 import { RwaWalletTab } from "@/components/RwaWalletTab";
+import { TokenAvatar } from "@/components/TokenAvatar";
 import { TokenPickerModal } from "@/components/TokenPickerModal";
 import { X402PolicyTab } from "@/components/X402PolicyTab";
 import {
@@ -78,6 +80,11 @@ export default function TailGuardApp() {
   const [selected, setSelected] = useState<ScoutReport | null>(null);
   const [loadingFeed, setLoadingFeed] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [canonicalLogos, setCanonicalLogos] = useState<Record<string, string>>({});
+
+  // Guided onboarding state (first-visit auto-open, persisted in localStorage)
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
 
   // Jupiter/Uniswap-style swap inputs
   const [amountUsd, setAmountUsd] = useState("100");
@@ -129,7 +136,34 @@ export default function TailGuardApp() {
     setMounted(true);
     loadHealth();
     loadFeed(false);
+    tailguardApi
+      .assetLogos()
+      .then((res) => setCanonicalLogos(res.logos || {}))
+      .catch(() => {});
+    try {
+      const seen = window.localStorage.getItem("tailguard_tour_v1");
+      if (!seen) {
+        setTourOpen(true);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
   }, [loadHealth, loadFeed]);
+
+  const closeTour = useCallback(() => {
+    setTourOpen(false);
+    try {
+      window.localStorage.setItem("tailguard_tour_v1", "done");
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
+  const openTour = () => {
+    setTourStep(0);
+    setTab("swap");
+    setTourOpen(true);
+  };
 
   if (!mounted) {
     return null;
@@ -312,8 +346,16 @@ export default function TailGuardApp() {
             </nav>
           </div>
 
-          {/* Right: Kill-Switch + Wallet Connect */}
+          {/* Right: Guide + Kill-Switch + Wallet Connect */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openTour}
+              className="min-h-[40px] rounded-xl border border-[#202738] bg-[#121620] px-3 py-1.5 text-xs font-medium text-[#CBD5E1] transition hover:border-[#2E374E] hover:text-white"
+            >
+              Guide
+            </button>
+
             <button
               type="button"
               role="switch"
@@ -402,7 +444,13 @@ export default function TailGuardApp() {
               aria-label="Guarded Solana swap module"
               className="lg:col-span-5 lg:col-start-1"
             >
-              <div className="rounded-3xl border border-[#202738] bg-[#121620] p-4 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.75)] sm:p-5">
+              <div
+                className={`rounded-3xl border bg-[#121620] p-4 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.75)] sm:p-5 ${
+                  tourOpen && TOUR_STEPS[tourStep]?.target === "swap_card"
+                    ? "border-[#14F195] ring-2 ring-[#14F195]/30"
+                    : "border-[#202738]"
+                }`}
+              >
                 <div className="flex items-center justify-between pb-3">
                   <h1 className="text-base font-semibold text-white">Guarded Swap</h1>
                   <div className="flex items-center gap-2">
@@ -449,9 +497,7 @@ export default function TailGuardApp() {
 
                   <div className="mt-3 flex items-center justify-between gap-3">
                     <div className="flex shrink-0 items-center gap-2 rounded-xl border border-[#202738] bg-[#121620] px-3 py-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2775CA] font-data text-[10px] font-bold text-white">
-                        $
-                      </span>
+                      <TokenAvatar src={canonicalLogos["USDC"]} symbol="USDC" size={24} />
                       <span className="text-sm font-semibold text-white">USDC</span>
                     </div>
 
@@ -491,6 +537,7 @@ export default function TailGuardApp() {
                       onClick={() => setPickerOpen(true)}
                       className="flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-[#2E374E] bg-[#121620] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#191F2E]"
                     >
+                      {d && <TokenAvatar src={d.image_url} symbol={d.symbol} size={24} />}
                       <span>{d ? d.symbol : "Select token"}</span>
                       <ChevronDownIcon className="h-4 w-4 text-[#8E98AD]" />
                     </button>
@@ -510,7 +557,11 @@ export default function TailGuardApp() {
                 {/* Integrated Pre-Flight CoinGecko Forensic Firewall Strip */}
                 {d && vMeta && (
                   <div
-                    className={`mt-3 rounded-2xl border bg-[#0C0F17] p-3.5 ${vMeta.stripBorder}`}
+                    className={`mt-3 rounded-2xl border bg-[#0C0F17] p-3.5 ${vMeta.stripBorder} ${
+                      tourOpen && TOUR_STEPS[tourStep]?.target === "preflight"
+                        ? "ring-2 ring-[#14F195]/40"
+                        : ""
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-[#CBD5E1]">
@@ -676,13 +727,14 @@ export default function TailGuardApp() {
                             setBlinkCard(null);
                             setAnchorTx(null);
                           }}
-                          className={`min-h-[36px] rounded-xl border px-3 py-1.5 font-data text-xs transition ${
+                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 font-data text-xs transition ${
                             active
                               ? "border-[#14F195] bg-[#0C0F17] text-white"
                               : "border-[#202738] bg-[#0C0F17] text-[#CBD5E1] hover:border-[#2E374E]"
                           }`}
                         >
-                          {item.dossier.symbol}{" "}
+                          <TokenAvatar src={item.dossier.image_url} symbol={item.dossier.symbol} size={16} />
+                          <span>{item.dossier.symbol}</span>{" "}
                           <span
                             className={
                               item.dossier.verdict === "BLOCK"
@@ -716,19 +768,28 @@ export default function TailGuardApp() {
               ) : (
                 <>
                   {/* Token Header & Deep Gemini Audit Trigger */}
-                  <div className="rounded-3xl border border-[#202738] bg-[#121620] p-6">
+                  <div
+                    className={`rounded-3xl border bg-[#121620] p-6 ${
+                      tourOpen && TOUR_STEPS[tourStep]?.target === "forensics"
+                        ? "border-[#14F195] ring-2 ring-[#14F195]/30"
+                        : "border-[#202738]"
+                    }`}
+                  >
                     <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <h2 className="text-lg font-semibold text-white">
-                            {d.name} ({d.symbol})
-                          </h2>
-                          <span className="font-data text-xs text-[#8E98AD]">
-                            {d.pair_name} · {d.dex}
-                          </span>
-                        </div>
-                        <div className="mt-1 font-data text-xs text-[#8E98AD] break-all">
-                          Mint: {d.token_address}
+                      <div className="flex items-start gap-3">
+                        <TokenAvatar src={d.image_url} symbol={d.symbol} size={36} className="mt-0.5" />
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <h2 className="text-lg font-semibold text-white">
+                              {d.name} ({d.symbol})
+                            </h2>
+                            <span className="font-data text-xs text-[#8E98AD]">
+                              {d.pair_name} · {d.dex}
+                            </span>
+                          </div>
+                          <div className="mt-1 font-data text-xs text-[#8E98AD] break-all">
+                            Mint: {d.token_address}
+                          </div>
                         </div>
                       </div>
 
@@ -1044,6 +1105,7 @@ export default function TailGuardApp() {
         onClose={() => setPickerOpen(false)}
         feed={feed}
         loadingFeed={loadingFeed}
+        canonicalLogos={canonicalLogos}
         onSelectReport={(report) => {
           setSelected(report);
           setSwapResult(null);
@@ -1051,6 +1113,14 @@ export default function TailGuardApp() {
           setAnchorTx(null);
         }}
         onInspectAddress={(mint) => runDeepInspect(mint, true)}
+      />
+
+      <OnboardingTour
+        open={tourOpen}
+        stepIndex={tourStep}
+        onStepChange={setTourStep}
+        onClose={closeTour}
+        onSwitchTab={setTab}
       />
     </div>
   );
