@@ -2,6 +2,12 @@
 
 > Built for **Long Tail: a CoinGecko API Hackathon on Solana** (*Track: AI Agents*)
 
+### Live Production Deployments (Try Now)
+- **Live Web App:** [https://tailguard-web.vercel.app](https://tailguard-web.vercel.app)
+- **Live FastAPI Backend & Swagger:** [https://tailguard-six.vercel.app/docs](https://tailguard-six.vercel.app/docs) ([`/health`](https://tailguard-six.vercel.app/health))
+- **Live Solana Blink (`dial.to`):** [Inspect JUP Blink on Dialect](https://dial.to/?action=solana-action%3Ahttps%3A%2F%2Ftailguard-six.vercel.app%2Fapi%2Factions%2Ftailguard%2FJUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN)
+- **Live Anchor PolicyGuard (Solana Devnet sBPFv3):** [`9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM`](https://solscan.io/account/9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM?cluster=devnet)
+
 **TailGuard** is an autonomous, zero-hallucination Solana long-tail forensics and guarded execution agent powered by the **CoinGecko Analyst API** + **CoinGecko Remote MCP Server** and enforced natively on **Solana** via an **Anchor PolicyGuard program**, **Jupiter routing**, **Solana Actions/Blinks**, **x402 USDC micropayments**, and a **Human-in-the-Loop Telegram Bot**.
 
 ---
