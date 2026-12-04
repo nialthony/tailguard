@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -26,7 +27,10 @@ x402_gate = X402Gate()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    await scout.refresh_mcp_status()
+    try:
+        await asyncio.wait_for(scout.refresh_mcp_status(), timeout=4.0)
+    except Exception:
+        pass
     yield
     await scout.stop_background_daemon()
 
