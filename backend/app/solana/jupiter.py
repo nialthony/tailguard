@@ -11,6 +11,7 @@ from app.agent.policy_gate import PolicyDecision, PolicyGate, TradeProposal
 from app.config import settings
 from app.engine.forensics import ForensicDossier
 from app.engine.grounding import GroundingAuditResult
+from app.security import sanitize_error_message
 
 SOL_MINT = "So11111111111111111111111111111111111111112"
 USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
@@ -29,6 +30,7 @@ class JupiterQuote(BaseModel):
 
 class GuardedSwapResult(BaseModel):
     approved: bool
+    execution_status: str = "blocked"  # "blocked" | "quoted_not_executed" | "ready_to_sign" | "quote_unavailable"
     policy_decision: PolicyDecision
     quote: JupiterQuote | None = None
     swap_transaction_base64: str | None = None
@@ -128,8 +130,9 @@ class JupiterRouter:
         if not decision.approved:
             return GuardedSwapResult(
                 approved=False,
+                execution_status="blocked",
                 policy_decision=decision,
-                message=f"BLOCKED by TailGuard PolicyGate: {'; '.join(decision.reasons)}",
+                message=f"BLOCKED by TailGuard PolicyGate (not executed): {'; '.join(decision.reasons)}",
             )
 
         # USDC has 6 decimals -> amount_usd * 1_000_000
@@ -140,8 +143,9 @@ class JupiterRouter:
         if input_mint == output_mint:
             return GuardedSwapResult(
                 approved=True,
+                execution_status="quoted_not_executed",
                 policy_decision=decision,
-                message="Approved defensive hedge to USDC (already in base stablecoin).",
+                message="Policy approved defensive hold in USDC (no swap required; not executed onchain).",
             )
 
         try:
@@ -154,8 +158,12 @@ class JupiterRouter:
         except Exception as exc:
             return GuardedSwapResult(
                 approved=True,
+                execution_status="quote_unavailable",
                 policy_decision=decision,
-                message=f"Policy APPROVED, but Jupiter quote unavailable right now: {exc}",
+                message=(
+                    f"Policy {decision.action}, but Jupiter quote service is unavailable right now "
+                    f"(no swap executed): {sanitize_error_message(exc)}"
+                ),
             )
 
         tx_b64: str | None = None
@@ -165,19 +173,28 @@ class JupiterRouter:
             except Exception as exc:
                 return GuardedSwapResult(
                     approved=True,
+                    execution_status="quoted_not_executed",
                     policy_decision=decision,
                     quote=quote,
-                    message=f"Policy APPROVED & quoted via Jupiter ({', '.join(quote.route_labels) or 'direct'}), swap build error: {exc}",
+                    message=(
+                        f"Policy {decision.action} and quoted via Jupiter "
+                        f"({', '.join(quote.route_labels) or 'direct'}), unsigned swap tx unavailable "
+                        f"(not executed): {sanitize_error_message(exc)}"
+                    ),
                 )
 
         return GuardedSwapResult(
             approved=True,
+            execution_status="ready_to_sign" if tx_b64 else "quoted_not_executed",
             policy_decision=decision,
             quote=quote,
             swap_transaction_base64=tx_b64,
             message=(
-                f"Policy APPROVED. Jupiter route ready ({', '.join(quote.route_labels) or 'Jupiter'}): "
-                f"${amount_usd:,.2f} USDC -> {quote.out_amount} atomic units (impact {quote.price_impact_pct}%)."
+                f"Policy {decision.action}. Jupiter mainnet quote fetched "
+                f"({', '.join(quote.route_labels) or 'Jupiter'}): "
+                f"${amount_usd:,.2f} USDC -> {quote.out_amount} atomic units "
+                f"(price impact {quote.price_impact_pct}%, slippage limit {slippage_bps / 100:.2f}%). "
+                "Quote only: no mainnet swap has been executed."
             ),
         )
 

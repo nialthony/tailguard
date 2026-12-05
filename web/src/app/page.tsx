@@ -24,12 +24,14 @@ import { X402PolicyTab } from "@/components/X402PolicyTab";
 import {
   API_BASE,
   BlinkCard,
+  fmtTimestamp,
   fmtUsd,
   GuardedSwapResult,
   HealthStatus,
   ScoutReport,
   shortAddr,
   tailguardApi,
+  TxStatusResponse,
   UnsignedAnchorTx,
   Verdict,
 } from "@/lib/api";
@@ -53,13 +55,20 @@ declare global {
 }
 
 const PRESET_AMOUNTS = [25, 100, 250, 500];
+const SLIPPAGE_PRESETS = [
+  { bps: 50, label: "0.5%" },
+  { bps: 100, label: "1.0%" },
+  { bps: 300, label: "3.0%" },
+  { bps: 600, label: "6.0%" },
+];
+const SOL_BASELINE_MINT = "So11111111111111111111111111111111111111112";
 
 const VERDICT_META: Record<
   Verdict,
   { label: string; chipClass: string; stripBorder: string; textClass: string }
 > = {
   ALLOW: {
-    label: "ALLOW",
+    label: "PASSED CHECKS",
     chipClass: "border-[#14F195]/30 bg-[#0F2A21] text-[#14F195]",
     stripBorder: "border-[#14F195]/30",
     textClass: "text-[#14F195]",
@@ -96,8 +105,10 @@ export default function TailGuardApp() {
 
   // Jupiter/Uniswap-style swap inputs
   const [amountUsd, setAmountUsd] = useState("100");
+  const [slippageBps, setSlippageBps] = useState(100);
   const [customPrompt, setCustomPrompt] = useState("");
   const [showAuditPrompt, setShowAuditPrompt] = useState(false);
+  const [showReceipts, setShowReceipts] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -112,10 +123,13 @@ export default function TailGuardApp() {
   const [blinkCopied, setBlinkCopied] = useState(false);
   const [anchorTx, setAnchorTx] = useState<UnsignedAnchorTx | null>(null);
   const [anchorSig, setAnchorSig] = useState<string | null>(null);
+  const [anchorTxStatus, setAnchorTxStatus] = useState<TxStatusResponse | null>(null);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
 
   const mainStageRef = useRef<HTMLDivElement>(null);
   const forensicsStageRef = useRef<HTMLElement>(null);
+  const inspectSeqRef = useRef(0);
+  const inspectAbortRef = useRef<AbortController | null>(null);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -140,7 +154,7 @@ export default function TailGuardApp() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Could not reach TailGuard backend on http://localhost:8000."
+          : `Could not reach TailGuard backend at ${API_BASE}.`
       );
     } finally {
       setLoadingFeed(false);
@@ -249,6 +263,20 @@ export default function TailGuardApp() {
     setWalletMenuOpen(false);
     setAnchorTx(null);
     setAnchorSig(null);
+    setAnchorTxStatus(null);
+  };
+
+  const selectFeedReport = (report: ScoutReport) => {
+    inspectAbortRef.current?.abort();
+    inspectSeqRef.current += 1;
+    setInspecting(false);
+    setSelected(report);
+    setSwapResult(null);
+    setBlinkCard(null);
+    setAnchorTx(null);
+    setAnchorSig(null);
+    setAnchorTxStatus(null);
+    setErrorMsg(null);
   };
 
   const toggleKillSwitch = async () => {
@@ -260,44 +288,72 @@ export default function TailGuardApp() {
         await runDeepInspect(selected.dossier.token_address, false);
       }
     } catch {
-      setErrorMsg("Failed to toggle kill-switch. Verify the backend is running.");
+      setErrorMsg("Failed to toggle kill-switch. Verify the backend is reachable.");
     }
   };
 
   const runDeepInspect = async (mint: string, useLlm = true) => {
+    const parsedAmount = Number(amountUsd);
+    const validAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 100;
+
+    inspectAbortRef.current?.abort();
+    const controller = new AbortController();
+    inspectAbortRef.current = controller;
+    const seq = inspectSeqRef.current + 1;
+    inspectSeqRef.current = seq;
+
     setInspecting(true);
     setErrorMsg(null);
     setSwapResult(null);
     setBlinkCard(null);
     setAnchorTx(null);
+    setAnchorSig(null);
+    setAnchorTxStatus(null);
     try {
-      const report = await tailguardApi.inspectToken({
-        token_address: mint,
-        user_prompt: customPrompt,
-        trade_amount_usd: Number(amountUsd) || 100,
-        use_llm: useLlm,
-      });
+      const report = await tailguardApi.inspectToken(
+        {
+          token_address: mint,
+          user_prompt: customPrompt,
+          trade_amount_usd: validAmount,
+          slippage_bps: slippageBps,
+          use_llm: useLlm,
+        },
+        controller.signal
+      );
+      if (seq !== inspectSeqRef.current) return;
       setSelected(report);
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (seq !== inspectSeqRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : "Token inspection failed.");
     } finally {
-      setInspecting(false);
+      if (seq === inspectSeqRef.current) {
+        setInspecting(false);
+      }
     }
   };
 
   const handleSwapOrHedge = async (side: "buy" | "hedge") => {
-    if (!selected) return;
+    if (!selected || actionBusy !== null) return;
+    const parsedAmount = Number(amountUsd);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setErrorMsg("Enter a valid positive USD trade size before checking PolicyGate.");
+      return;
+    }
+    const targetMint = selected.dossier.token_address;
     setActionBusy(side);
     setSwapResult(null);
     setErrorMsg(null);
     try {
       const res = await tailguardApi.prepareSwap({
-        token_address: selected.dossier.token_address,
-        amount_usd: Number(amountUsd) || 100,
+        token_address: targetMint,
+        amount_usd: parsedAmount,
+        slippage_bps: slippageBps,
         user_public_key: walletAddr,
         side,
         user_prompt: customPrompt,
       });
+      if (selected.dossier.token_address !== targetMint) return;
       setSwapResult(res);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Swap preparation failed.");
@@ -307,7 +363,7 @@ export default function TailGuardApp() {
   };
 
   const handleBlinkPreview = async () => {
-    if (!selected) return;
+    if (!selected || actionBusy !== null) return;
     setActionBusy("blink");
     setErrorMsg(null);
     try {
@@ -321,22 +377,26 @@ export default function TailGuardApp() {
   };
 
   const handleAnchorReceipt = async () => {
-    if (!selected) return;
+    if (!selected || actionBusy !== null) return;
+    const parsedAmount = Number(amountUsd);
+    const validAmount = Number.isFinite(parsedAmount) && parsedAmount > 0 ? parsedAmount : 100;
     setActionBusy("anchor");
     setErrorMsg(null);
     setAnchorSig(null);
+    setAnchorTxStatus(null);
     try {
       let owner = walletAddr;
       if (!owner) {
         const conn = await connectSolanaWallet();
         owner = conn.address;
         setWalletAddr(owner);
+        setWalletName(conn.walletName);
         await syncWalletBalance(owner);
       }
       const tx = await tailguardApi.buildAnchorAuditTx({
         owner,
         token_address: selected.dossier.token_address,
-        trade_amount_usd: Number(amountUsd) || 100,
+        trade_amount_usd: validAmount,
       });
       setAnchorTx(tx);
     } catch (err) {
@@ -347,14 +407,37 @@ export default function TailGuardApp() {
   };
 
   const handleSignAnchorTx = async () => {
-    if (!anchorTx) return;
+    if (!anchorTx || actionBusy !== null) return;
     setActionBusy("sign_anchor");
     setErrorMsg(null);
+    setAnchorTxStatus(null);
     try {
       const sig = await signAndSendBase64Tx(anchorTx.transaction_base64);
       setAnchorSig(sig);
+      setAnchorTxStatus({
+        signature: sig,
+        cluster: anchorTx.cluster,
+        status: "submitted",
+        confirmed: false,
+        slot: null,
+        err: null,
+      });
+
+      // Verify actual Solana Devnet RPC confirmation instead of assuming confirmed on submit
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        try {
+          const st = await tailguardApi.getTxStatus(sig);
+          setAnchorTxStatus(st);
+          if (st.confirmed || st.status === "failed") {
+            break;
+          }
+        } catch {
+          // keep submitted status and retry
+        }
+        await new Promise((r) => setTimeout(r, 2000));
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Phantom signing failed.");
+      setErrorMsg(err instanceof Error ? err.message : "Wallet signing failed.");
     } finally {
       setActionBusy(null);
     }
@@ -362,9 +445,17 @@ export default function TailGuardApp() {
 
   const d = selected?.dossier;
   const vMeta = d ? VERDICT_META[d.verdict] : null;
-  const numericAmount = Math.max(0, Number(amountUsd) || 0);
-  const estimatedOut =
-    d && d.metrics.price_usd > 0 ? numericAmount / d.metrics.price_usd : 0;
+  const numericAmount =
+    Number.isFinite(Number(amountUsd)) && Number(amountUsd) > 0 ? Number(amountUsd) : 0;
+  const spotReferenceOut =
+    d && Number.isFinite(d.metrics.price_usd) && d.metrics.price_usd > 0 && numericAmount > 0
+      ? numericAmount / d.metrics.price_usd
+      : 0;
+  const missingSources = d?.data_missing_sources || [];
+  const staleSources = d?.data_stale_sources || [];
+  const mintStatus = d?.mint_authority_status || (d?.mint_authority_active ? "active" : "revoked");
+  const freezeStatus =
+    d?.freeze_authority_status || (d?.freeze_authority_active ? "active" : "revoked");
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -500,10 +591,21 @@ export default function TailGuardApp() {
         {healthError && (
           <div
             role="alert"
-            className="mx-auto mb-6 max-w-2xl rounded-2xl border border-[#F59E0B]/40 bg-[#271E0F] px-4 py-3 text-xs text-[#FCD34D]"
+            className="mx-auto mb-5 flex flex-wrap items-center justify-between gap-3 max-w-6xl rounded-2xl border border-[#F59E0B]/40 bg-[#271E0F] px-4 py-3 text-xs text-[#FCD34D]"
           >
-            Backend API on localhost:8000 is offline. Run{" "}
-            <code className="font-data text-white">.\start-dev.ps1</code> or start Uvicorn to inspect live CoinGecko Solana pools.
+            <span>
+              Backend API at <code className="font-data text-white">{API_BASE}</code> is unreachable. Live CoinGecko forensics and policy verification are unavailable until the backend responds.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                loadHealth();
+                loadFeed(false);
+              }}
+              className="rounded-lg border border-[#F59E0B]/50 bg-[#0C0F17] px-3 py-1 font-data text-[11px] font-semibold text-white hover:border-[#FCD34D]"
+            >
+              Retry
+            </button>
           </div>
         )}
 
@@ -513,10 +615,7 @@ export default function TailGuardApp() {
             loadingFeed={loadingFeed}
             onRefreshFeed={() => loadFeed(true)}
             onSelectForSwap={(item) => {
-              setSelected(item);
-              setSwapResult(null);
-              setBlinkCard(null);
-              setAnchorTx(null);
+              selectFeedReport(item);
               setTab("swap");
             }}
           />
@@ -534,7 +633,41 @@ export default function TailGuardApp() {
         )}
 
         {tab === "swap" && (
-          <div className="mx-auto grid w-full max-w-6xl min-w-0 items-start gap-6 sm:gap-8 lg:grid-cols-12">
+          <div className="mx-auto w-full max-w-6xl min-w-0 space-y-5">
+            {/* Concise Orientation & Environment Status Strip for Judges */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#202738] bg-[#121620] px-4 py-3 text-xs">
+              <div className="min-w-0">
+                <span className="font-semibold text-white">Pre-execution Solana forensics agent:</span>{" "}
+                <span className="text-[#CBD5E1]">
+                  fetches live CoinGecko onchain data, checks deterministic rules, audits AI claims against raw receipts, and enforces PolicyGate before swap routing.
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 font-data text-[11px]">
+                <span
+                  className={`rounded-lg border px-2 py-0.5 ${
+                    health?.coingecko_configured
+                      ? "border-[#14F195]/30 bg-[#0F2A21] text-[#14F195]"
+                      : "border-[#F59E0B]/35 bg-[#271E0F] text-[#FCD34D]"
+                  }`}
+                >
+                  Data: {health?.coingecko_pro_mode ? "CoinGecko Analyst" : health ? "CoinGecko Demo" : "Connecting"}
+                </span>
+                <span
+                  className={`rounded-lg border px-2 py-0.5 ${
+                    health?.gemini_configured
+                      ? "border-[#2E374E] bg-[#0C0F17] text-[#CBD5E1]"
+                      : "border-[#F59E0B]/35 bg-[#271E0F] text-[#FCD34D]"
+                  }`}
+                >
+                  AI: {health?.gemini_configured ? health.gemini_model : "Deterministic only"}
+                </span>
+                <span className="rounded-lg border border-[#F59E0B]/35 bg-[#271E0F] px-2 py-0.5 font-semibold text-[#FCD34D]">
+                  Onchain Policy &amp; Receipts: Solana {health?.solana_cluster ?? "devnet"}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid w-full min-w-0 items-start gap-6 sm:gap-8 lg:grid-cols-12">
             {/* FOCAL POINT: Centered Jupiter/Uniswap-style Guarded Swap Module */}
             <section
               aria-label="Guarded Solana swap module"
@@ -547,11 +680,15 @@ export default function TailGuardApp() {
                     : "border-[#202738]"
                 }`}
               >
-                <div className="flex items-center justify-between pb-3">
+                <div className="flex items-center justify-between gap-2 pb-3">
                   <h1 className="text-base font-semibold text-white">Guarded Swap</h1>
                   <div className="flex items-center gap-2">
-                    <span className="font-data text-xs text-[#8E98AD]">
-                      Slippage 1.0%
+                    <span
+                      className={`font-data text-xs ${
+                        slippageBps > 500 ? "text-[#FDA4AF]" : "text-[#8E98AD]"
+                      }`}
+                    >
+                      Slippage {(slippageBps / 100).toFixed(1)}%
                     </span>
                     <button
                       type="button"
@@ -559,13 +696,39 @@ export default function TailGuardApp() {
                         d ? runDeepInspect(d.token_address, true) : loadFeed(true)
                       }
                       disabled={inspecting || loadingFeed}
-                      aria-label="Refresh live CoinGecko quote and audit"
+                      aria-label="Refresh live CoinGecko audit"
                       className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#202738] bg-[#0C0F17] text-[#8E98AD] transition hover:border-[#2E374E] hover:text-white disabled:opacity-50"
                     >
                       <RefreshIcon
                         className={`h-3.5 w-3.5 ${inspecting || loadingFeed ? "animate-spin" : ""}`}
                       />
                     </button>
+                  </div>
+                </div>
+
+                {/* Interactive Slippage Policy Selector */}
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-2 text-[11px]">
+                  <span className="text-[#8E98AD]">Max slippage (policy limit 5.0%)</span>
+                  <div className="flex items-center gap-1">
+                    {SLIPPAGE_PRESETS.map((p) => (
+                      <button
+                        key={p.bps}
+                        type="button"
+                        onClick={() => {
+                          setSlippageBps(p.bps);
+                          setSwapResult(null);
+                        }}
+                        className={`rounded-lg px-2 py-0.5 font-data transition ${
+                          slippageBps === p.bps
+                            ? p.bps > 500
+                              ? "bg-[#2A1219] text-[#FDA4AF]"
+                              : "bg-[#191F2E] text-white"
+                            : "text-[#8E98AD] hover:bg-[#191F2E] hover:text-white"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -638,14 +801,23 @@ export default function TailGuardApp() {
                       <ChevronDownIcon className="h-4 w-4 text-[#8E98AD]" />
                     </button>
 
-                    <div className="truncate text-right font-data text-2xl font-semibold text-[#CBD5E1]">
-                      {inspecting
-                        ? "..."
-                        : estimatedOut > 0
-                        ? estimatedOut.toLocaleString("en-US", {
-                            maximumFractionDigits: estimatedOut > 100 ? 2 : 4,
-                          })
-                        : "0.00"}
+                    <div className="min-w-0 text-right">
+                      <div className="truncate font-data text-lg font-semibold text-[#CBD5E1]">
+                        {inspecting
+                          ? "Auditing..."
+                          : swapResult?.quote
+                          ? `${Number(swapResult.quote.out_amount).toLocaleString("en-US")} units`
+                          : "Unquoted"}
+                      </div>
+                      <div className="mt-0.5 font-data text-[11px] text-[#8E98AD]">
+                        {swapResult?.quote
+                          ? `Jupiter quote · impact ${swapResult.quote.price_impact_pct}%`
+                          : spotReferenceOut > 0
+                          ? `Spot ref ~${spotReferenceOut.toLocaleString("en-US", {
+                              maximumFractionDigits: spotReferenceOut > 100 ? 2 : 4,
+                            })} ${d?.symbol ?? ""} (not a swap quote)`
+                          : "Run policy check to fetch quote"}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -788,66 +960,89 @@ export default function TailGuardApp() {
                         : "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]"
                     }`}
                   >
-                    <div className="font-data font-semibold">
-                      PolicyGate: {swapResult.policy_decision.decision} · Hash{" "}
-                      {swapResult.policy_decision.decision_hash.slice(0, 12)}
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-data font-semibold">
+                      <span>
+                        PolicyGate: {swapResult.policy_decision.action || swapResult.policy_decision.decision} · Hash{" "}
+                        {swapResult.policy_decision.decision_hash.slice(0, 12)}
+                      </span>
+                      <span className="rounded bg-[#0C0F17] px-1.5 py-0.5 text-[10px] text-[#CBD5E1]">
+                        {swapResult.execution_status === "blocked"
+                          ? "NOT EXECUTED (BLOCKED)"
+                          : swapResult.execution_status === "quote_unavailable"
+                          ? "QUOTE UNAVAILABLE"
+                          : "QUOTED ONLY (NOT EXECUTED)"}
+                      </span>
                     </div>
-                    <p className="mt-1 leading-relaxed">{swapResult.message}</p>
+                    <p className="mt-1.5 leading-relaxed">{swapResult.message}</p>
+                    {swapResult.policy_decision.warnings &&
+                      swapResult.policy_decision.warnings.length > 0 && (
+                        <ul className="mt-2 space-y-1 border-t border-[#202738] pt-2 text-[11px] text-[#FCD34D]">
+                          {swapResult.policy_decision.warnings.map((w, idx) => (
+                            <li key={idx}>{w}</li>
+                          ))}
+                        </ul>
+                      )}
                   </div>
                 )}
               </div>
 
               {/* Compact Quick Pool Switcher underneath Swap Box */}
-              {feed.length > 0 && (
-                <div className="mt-4 rounded-2xl border border-[#202738] bg-[#121620] p-3.5">
-                  <div className="mb-2 flex items-center justify-between text-xs text-[#8E98AD]">
-                    <span>Trending Solana pools</span>
-                    <button
-                      type="button"
-                      onClick={() => setTab("explore")}
-                      className="font-medium text-[#14F195] hover:underline"
-                    >
-                      View all
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {feed.slice(0, 4).map((item) => {
-                      const active = d?.token_address === item.dossier.token_address;
-                      return (
-                        <button
-                          key={item.dossier.pool_address}
-                          type="button"
-                          onClick={() => {
-                            setSelected(item);
-                            setSwapResult(null);
-                            setBlinkCard(null);
-                            setAnchorTx(null);
-                          }}
-                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 font-data text-xs transition ${
-                            active
-                              ? "border-[#14F195] bg-[#0C0F17] text-white"
-                              : "border-[#202738] bg-[#0C0F17] text-[#CBD5E1] hover:border-[#2E374E]"
-                          }`}
-                        >
-                          <TokenAvatar src={item.dossier.image_url} symbol={item.dossier.symbol} size={16} />
-                          <span>{item.dossier.symbol}</span>{" "}
-                          <span
-                            className={
-                              item.dossier.verdict === "BLOCK"
-                                ? "text-[#FDA4AF]"
-                                : item.dossier.verdict === "CAUTION"
-                                ? "text-[#FCD34D]"
-                                : "text-[#14F195]"
-                            }
-                          >
-                            {item.dossier.safety_score}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+              <div className="mt-4 rounded-2xl border border-[#202738] bg-[#121620] p-3.5">
+                <div className="mb-2 flex items-center justify-between text-xs text-[#8E98AD]">
+                  <span>Quick audit: baseline + trending Solana pools</span>
+                  <button
+                    type="button"
+                    onClick={() => setTab("explore")}
+                    className="font-medium text-[#14F195] hover:underline"
+                  >
+                    View all
+                  </button>
                 </div>
-              )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => runDeepInspect(SOL_BASELINE_MINT, true)}
+                    disabled={inspecting}
+                    className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 font-data text-xs transition ${
+                      d?.token_address === SOL_BASELINE_MINT
+                        ? "border-[#14F195] bg-[#0F2A21] text-[#14F195]"
+                        : "border-[#14F195]/30 bg-[#0C0F17] text-[#14F195] hover:border-[#14F195]"
+                    } disabled:opacity-50`}
+                  >
+                    <TokenAvatar src={canonicalLogos["SOL"]} symbol="SOL" size={16} />
+                    <span>SOL (baseline)</span>
+                  </button>
+                  {feed.slice(0, 4).map((item) => {
+                    const active = d?.token_address === item.dossier.token_address;
+                    return (
+                      <button
+                        key={item.dossier.pool_address}
+                        type="button"
+                        onClick={() => selectFeedReport(item)}
+                        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 font-data text-xs transition ${
+                          active
+                            ? "border-[#14F195] bg-[#0C0F17] text-white"
+                            : "border-[#202738] bg-[#0C0F17] text-[#CBD5E1] hover:border-[#2E374E]"
+                        }`}
+                      >
+                        <TokenAvatar src={item.dossier.image_url} symbol={item.dossier.symbol} size={16} />
+                        <span>{item.dossier.symbol}</span>{" "}
+                        <span
+                          className={
+                            item.dossier.verdict === "BLOCK"
+                              ? "text-[#FDA4AF]"
+                              : item.dossier.verdict === "CAUTION"
+                              ? "text-[#FCD34D]"
+                              : "text-[#14F195]"
+                          }
+                        >
+                          {item.dossier.safety_score}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </section>
 
             {/* SUPPORTING EVIDENCE COLUMN: CoinGecko Forensics, Grounded Brief, Blinks & Anchor */}
@@ -886,6 +1081,14 @@ export default function TailGuardApp() {
                           </div>
                           <div className="mt-1 font-data text-xs text-[#8E98AD] break-all">
                             Mint: {d.token_address}
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 font-data text-[11px] text-[#8E98AD]">
+                            <span>Pool: {shortAddr(d.pool_address)}</span>
+                            <span>Network: Solana</span>
+                            <span>Audited: {fmtTimestamp(d.generated_at)}</span>
+                            {typeof d.data_freshness_seconds === "number" && (
+                              <span>Data age: {Math.round(d.data_freshness_seconds)}s</span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -943,26 +1146,178 @@ export default function TailGuardApp() {
                       </form>
                     )}
 
-                    {/* Grounded Brief */}
-                    <div className="mt-5 rounded-2xl border border-[#202738] bg-[#0C0F17] p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-white">
-                          Grounded brief ({selected.model_used})
+                    {/* Missing / Stale Data Honesty Alert */}
+                    {(missingSources.length > 0 || staleSources.length > 0) && (
+                      <div
+                        role="status"
+                        className="mt-4 rounded-2xl border border-[#F59E0B]/40 bg-[#271E0F] p-3.5 text-xs text-[#FCD34D]"
+                      >
+                        <div className="font-semibold">
+                          Incomplete or stale CoinGecko telemetry (not treated as passed)
+                        </div>
+                        {missingSources.length > 0 && (
+                          <p className="mt-1 font-data text-[11px]">
+                            Unavailable feeds: {missingSources.join(", ")}
+                          </p>
+                        )}
+                        {staleSources.length > 0 && (
+                          <p className="mt-1 font-data text-[11px]">
+                            Stale feeds (&gt;300s): {staleSources.join(", ")}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Per-Factor Deterministic Forensic Findings */}
+                    <div className="mt-4 rounded-2xl border border-[#202738] bg-[#0C0F17] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-semibold text-white">
+                          Deterministic forensic findings ({d.flags.length})
+                        </h3>
+                        <span className="font-data text-[11px] text-[#8E98AD]">
+                          Score: {d.safety_score}/100 ({vMeta?.label})
                         </span>
-                        <div className="flex flex-wrap gap-2 font-data text-[11px]">
-                          <span className="text-[#14F195]">
-                            Grounding {selected.grounding_audit.grounding_score}/100
+                      </div>
+                      <p className="mt-1 text-[11px] text-[#8E98AD]">
+                        {d.scoring_methodology_note ||
+                          "Rule-based deterministic score starting at 100 minus explicit penalties. Passing these checks does not prove a token is risk-free."}
+                      </p>
+
+                      {d.flags.length === 0 ? (
+                        <div className="mt-3 rounded-xl border border-[#14F195]/25 bg-[#0F2A21]/60 px-3 py-2.5 text-xs text-[#14F195]">
+                          Passed all configured deterministic checks for liquidity, authorities, concentration, insider dump flow, and data freshness. Passing checks does not prove a token is risk-free.
+                        </div>
+                      ) : (
+                        <div className="mt-3 space-y-2">
+                          {d.flags.map((flag, idx) => (
+                            <div
+                              key={`${flag.code}-${idx}`}
+                              className={`rounded-xl border px-3 py-2.5 text-xs ${
+                                flag.hard_block
+                                  ? "border-[#F43F5E]/35 bg-[#2A1219]/60"
+                                  : "border-[#202738] bg-[#121620]"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 font-data text-[10px] font-semibold ${
+                                      flag.severity === "CRITICAL"
+                                        ? "bg-[#F43F5E]/20 text-[#FDA4AF]"
+                                        : flag.severity === "HIGH"
+                                        ? "bg-[#F59E0B]/20 text-[#FCD34D]"
+                                        : "bg-[#202738] text-[#CBD5E1]"
+                                    }`}
+                                  >
+                                    {flag.severity}
+                                  </span>
+                                  <span className="font-semibold text-white">{flag.title}</span>
+                                </div>
+                                <span className="font-data text-[11px] text-[#8E98AD]">
+                                  {flag.hard_block ? "HARD BLOCK" : `-${flag.penalty} pts`}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-[#CBD5E1]">{flag.detail}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Reasoner Brief & Grounding Verification */}
+                    <div className="mt-4 rounded-2xl border border-[#202738] bg-[#0C0F17] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-white">
+                            {selected.reasoner_mode === "llm_gemini"
+                              ? `AI Reasoner (${selected.model_used})`
+                              : selected.reasoner_mode === "llm_unavailable_fallback"
+                              ? "Deterministic Fallback (AI unavailable)"
+                              : "Deterministic Summary (AI not invoked)"}
                           </span>
-                          <span className="text-[#8E98AD]">
-                            {d.receipts.length} CoinGecko receipts · #{d.dossier_hash.slice(0, 10)}
+                          <span
+                            className={`rounded-md border px-2 py-0.5 font-data text-[10px] font-semibold ${
+                              selected.grounding_audit.passed
+                                ? "border-[#14F195]/30 bg-[#0F2A21] text-[#14F195]"
+                                : "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]"
+                            }`}
+                          >
+                            {selected.grounding_audit.passed
+                              ? `Grounding PASSED (${selected.grounding_audit.grounding_score}/100)`
+                              : `Grounding OVERRIDE (${selected.grounding_audit.grounding_score}/100)`}
                           </span>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowReceipts((v) => !v)}
+                          aria-expanded={showReceipts}
+                          className="font-data text-[11px] text-[#14F195] hover:underline"
+                        >
+                          {d.receipts.length} CoinGecko receipts · #{d.dossier_hash.slice(0, 10)}{" "}
+                          ({showReceipts ? "hide" : "verify"})
+                        </button>
                       </div>
+
+                      {selected.reasoner_note && (
+                        <p className="mt-1.5 text-[11px] text-[#8E98AD]">
+                          {selected.reasoner_note}
+                        </p>
+                      )}
+
                       <p className="mt-2.5 text-sm leading-relaxed text-[#CBD5E1]">
                         {selected.grounding_audit.corrected_summary}
                       </p>
+
+                      {selected.grounding_audit.mismatches.length > 0 && (
+                        <div className="mt-3 space-y-1.5 rounded-xl border border-[#F43F5E]/35 bg-[#2A1219]/60 p-3 text-xs">
+                          <div className="font-semibold text-[#FDA4AF]">
+                            Grounding audit caught {selected.grounding_audit.mismatches.length} discrepancy(ies):
+                          </div>
+                          {selected.grounding_audit.mismatches.map((m, idx) => (
+                            <div key={idx} className="font-data text-[11px] text-[#CBD5E1]">
+                              [{m.severity} / {m.field}] {m.reason}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* PolicyGate Preview Summary */}
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#202738] pt-2.5 text-xs">
+                        <span className="text-[#8E98AD]">
+                          PolicyGate preview (${numericAmount} USDC, {(slippageBps / 100).toFixed(1)}% max slippage):
+                        </span>
+                        <span
+                          className={`rounded-md px-2 py-0.5 font-data text-[11px] font-semibold ${
+                            selected.policy_preview.action === "BLOCK" || !selected.policy_preview.approved
+                              ? "bg-[#2A1219] text-[#FDA4AF]"
+                              : selected.policy_preview.action === "REQUIRE_CONFIRMATION"
+                              ? "bg-[#271E0F] text-[#FCD34D]"
+                              : "bg-[#0F2A21] text-[#14F195]"
+                          }`}
+                        >
+                          {selected.policy_preview.action || selected.policy_preview.decision}
+                        </span>
+                      </div>
+
+                      {showReceipts && d.receipts.length > 0 && (
+                        <div className="mt-3 space-y-1.5 border-t border-[#202738] pt-3 font-data text-[11px]">
+                          <div className="text-[#8E98AD]">Raw CoinGecko API provenance receipts:</div>
+                          {d.receipts.map((r, idx) => (
+                            <div
+                              key={`${r.endpoint}-${idx}`}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#121620] px-2.5 py-1.5 text-[#CBD5E1]"
+                            >
+                              <span className="truncate">{r.endpoint}</span>
+                              <span className="text-[#8E98AD]">
+                                {fmtTimestamp(r.fetched_at)} · {r.latency_ms}ms · sha256:{r.sha256_prefix}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       <p className="mt-2.5 border-t border-[#202738] pt-2.5 text-xs text-[#8E98AD]">
-                        Hedge plan: <span className="text-[#CBD5E1]">{selected.hedge.rationale}</span>
+                        Defensive RWA benchmark: <span className="text-[#CBD5E1]">{selected.hedge.rationale}</span>
                       </p>
                     </div>
 
@@ -975,43 +1330,68 @@ export default function TailGuardApp() {
                       holdersDeltaPct={d.metrics.holders_7d_delta_pct}
                     />
 
-                    {/* Forensic Telemetry Table */}
+                    {/* Forensic Telemetry Table (Explicit Unknown vs Passed) */}
                     <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                       <div className="rounded-xl bg-[#0C0F17] p-3">
                         <dt className="text-xs text-[#8E98AD]">Holders</dt>
-                        <dd className="mt-1 font-data text-sm font-semibold text-white">
-                          {d.metrics.holder_count.toLocaleString()}
+                        <dd
+                          className={`mt-1 font-data text-sm font-semibold ${
+                            missingSources.includes("token_info") ? "text-[#FCD34D]" : "text-white"
+                          }`}
+                        >
+                          {missingSources.includes("token_info")
+                            ? "Unavailable"
+                            : d.metrics.holder_count.toLocaleString()}
                         </dd>
                       </div>
                       <div className="rounded-xl bg-[#0C0F17] p-3">
                         <dt className="text-xs text-[#8E98AD]">Anomalous trades</dt>
-                        <dd className="mt-1 font-data text-sm font-semibold text-white">
-                          {d.metrics.anomalous_trade_pct.toFixed(1)}% ({d.metrics.anomalous_trade_count})
+                        <dd
+                          className={`mt-1 font-data text-sm font-semibold ${
+                            missingSources.includes("recent_trades") ? "text-[#FCD34D]" : "text-white"
+                          }`}
+                        >
+                          {missingSources.includes("recent_trades")
+                            ? "Unavailable"
+                            : `${d.metrics.anomalous_trade_pct.toFixed(1)}% (${d.metrics.anomalous_trade_count})`}
                         </dd>
                       </div>
                       <div className="rounded-xl bg-[#0C0F17] p-3">
                         <dt className="text-xs text-[#8E98AD]">1m OHLCV swing</dt>
-                        <dd className="mt-1 font-data text-sm font-semibold text-white">
-                          {d.metrics.ohlcv_1m_volatility_pct.toFixed(2)}%
+                        <dd
+                          className={`mt-1 font-data text-sm font-semibold ${
+                            missingSources.includes("ohlcv_1m") ? "text-[#FCD34D]" : "text-white"
+                          }`}
+                        >
+                          {missingSources.includes("ohlcv_1m")
+                            ? "Unavailable"
+                            : `${d.metrics.ohlcv_1m_volatility_pct.toFixed(2)}%`}
                         </dd>
                       </div>
                       <div className="rounded-xl bg-[#0C0F17] p-3">
                         <dt className="text-xs text-[#8E98AD]">Mint / Freeze auth</dt>
                         <dd
                           className={`mt-1 font-data text-sm font-semibold ${
-                            d.mint_authority_active || d.freeze_authority_active
+                            mintStatus === "active" || freezeStatus === "active"
                               ? "text-[#FDA4AF]"
+                              : mintStatus === "unknown" || freezeStatus === "unknown"
+                              ? "text-[#FCD34D]"
                               : "text-[#14F195]"
                           }`}
                         >
-                          {d.mint_authority_active ? "Mint ON" : "Mint off"} /{" "}
-                          {d.freeze_authority_active ? "Freeze ON" : "Freeze off"}
+                          Mint {mintStatus} / Freeze {freezeStatus}
                         </dd>
                       </div>
                       <div className="rounded-xl bg-[#0C0F17] p-3">
                         <dt className="text-xs text-[#8E98AD]">GT Score</dt>
-                        <dd className="mt-1 font-data text-sm font-semibold text-white">
-                          {d.metrics.gt_score.toFixed(1)}/100
+                        <dd
+                          className={`mt-1 font-data text-sm font-semibold ${
+                            missingSources.includes("token_info") ? "text-[#FCD34D]" : "text-white"
+                          }`}
+                        >
+                          {missingSources.includes("token_info")
+                            ? "Unavailable"
+                            : `${d.metrics.gt_score.toFixed(1)}/100`}
                         </dd>
                       </div>
                       <div className="rounded-xl bg-[#0C0F17] p-3">
@@ -1055,8 +1435,8 @@ export default function TailGuardApp() {
                       </div>
                     )}
 
-                    {/* Solana Blink + Anchor Onchain Receipt Actions */}
-                    <div className="mt-5 flex flex-wrap gap-2.5 border-t border-[#202738] pt-4">
+                    {/* Solana Blink + Anchor Onchain Receipt Actions (Explicit Devnet Labeling) */}
+                    <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-[#202738] pt-4">
                       <button
                         type="button"
                         onClick={handleBlinkPreview}
@@ -1072,8 +1452,14 @@ export default function TailGuardApp() {
                         disabled={actionBusy !== null}
                         className="min-h-[44px] rounded-xl border border-[#202738] bg-[#0C0F17] px-4 py-2 text-xs font-semibold text-white transition hover:border-[#2E374E] hover:bg-[#191F2E] disabled:opacity-50"
                       >
-                        {actionBusy === "anchor" ? "Building Anchor tx..." : "Build Anchor receipt tx"}
+                        {actionBusy === "anchor"
+                          ? "Building Devnet Anchor tx..."
+                          : "Build Solana Devnet receipt tx"}
                       </button>
+
+                      <span className="rounded-lg border border-[#F59E0B]/35 bg-[#271E0F] px-2.5 py-1 font-data text-[11px] font-semibold text-[#FCD34D]">
+                        Solana Devnet only (wallet required to sign)
+                      </span>
                     </div>
 
                     {blinkCard && (
@@ -1157,17 +1543,27 @@ export default function TailGuardApp() {
                             className="min-h-[40px] rounded-xl bg-[#14F195] px-3.5 py-2 font-sans text-xs font-semibold text-[#08090D] transition hover:bg-[#2BF5A1] disabled:opacity-50"
                           >
                             {actionBusy === "sign_anchor"
-                              ? "Waiting for Phantom..."
-                              : `Sign and record on ${anchorTx.cluster}`}
+                              ? "Submitting & verifying on Devnet..."
+                              : `Sign and record on Solana ${anchorTx.cluster}`}
                           </button>
                           {anchorSig && (
                             <a
                               href={solscanTxUrl(anchorSig, anchorTx.cluster)}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1 text-[#14F195] hover:underline"
+                              className={`inline-flex items-center gap-1 hover:underline ${
+                                anchorTxStatus?.status === "failed"
+                                  ? "text-[#FDA4AF]"
+                                  : anchorTxStatus?.confirmed
+                                  ? "text-[#14F195]"
+                                  : "text-[#FCD34D]"
+                              }`}
                             >
-                              Confirmed tx: {shortAddr(anchorSig)}
+                              {anchorTxStatus?.status === "failed"
+                                ? `Failed on ${anchorTx.cluster}: ${shortAddr(anchorSig)}`
+                                : anchorTxStatus?.confirmed
+                                ? `Confirmed on ${anchorTx.cluster} (slot ${anchorTxStatus.slot ?? "-"}): ${shortAddr(anchorSig)}`
+                                : `Submitted to ${anchorTx.cluster} (unconfirmed): ${shortAddr(anchorSig)}`}
                               <ExternalLinkIcon className="h-3 w-3" />
                             </a>
                           )}
@@ -1178,6 +1574,7 @@ export default function TailGuardApp() {
                 </>
               )}
             </section>
+            </div>
           </div>
         )}
         </div>
@@ -1244,12 +1641,7 @@ export default function TailGuardApp() {
         feed={feed}
         loadingFeed={loadingFeed}
         canonicalLogos={canonicalLogos}
-        onSelectReport={(report) => {
-          setSelected(report);
-          setSwapResult(null);
-          setBlinkCard(null);
-          setAnchorTx(null);
-        }}
+        onSelectReport={(report) => selectFeedReport(report)}
         onInspectAddress={(mint) => runDeepInspect(mint, true)}
       />
 

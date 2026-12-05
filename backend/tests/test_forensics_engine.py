@@ -1,8 +1,11 @@
 """Deterministic security & forensics tests for TailGuard ForensicsEngine."""
 
+from datetime import datetime, timedelta, timezone
+
 from app.coingecko.schemas import (
     OHLCVCandle,
     PoolSnapshot,
+    RawDataReceipt,
     TokenHolder,
     TokenInfoSnapshot,
     TopTraderSnapshot,
@@ -247,5 +250,136 @@ def test_mega_liquid_bluechip_cex_outflow_not_flagged_as_insider_rug() -> None:
     )
     assert dossier.verdict == Verdict.ALLOW
     assert "ZERO_COST_INSIDER_DUMP" not in dossier.hard_block_reasons
+
+
+def test_missing_coingecko_security_and_forensics_sources_never_pass_silently() -> None:
+    engine = ForensicsEngine()
+
+    # Missing token_info MUST hard-block and mark authorities unknown (not revoked)
+    d_sec = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=TokenInfoSnapshot(address="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        missing_sources=["token_info"],
+    )
+    assert d_sec.verdict == Verdict.BLOCK
+    assert "DATA_UNAVAILABLE_SECURITY" in d_sec.hard_block_reasons
+    assert d_sec.mint_authority_status == "unknown"
+    assert d_sec.freeze_authority_status == "unknown"
+
+    # Missing top_holders alone downgrades to at least CAUTION (not silently ALLOW)
+    d_partial = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info(),
+        top_holders=[],
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        missing_sources=["top_holders"],
+    )
+    assert d_partial.verdict == Verdict.CAUTION
+    assert any(f.code == "DATA_UNAVAILABLE_FORENSICS" for f in d_partial.flags)
+
+    # Missing BOTH top_holders and top_traders hard-blocks
+    d_both = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info(),
+        top_holders=[],
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        missing_sources=["top_holders", "top_traders"],
+    )
+    assert d_both.verdict == Verdict.BLOCK
+    assert "DATA_UNAVAILABLE_FORENSICS" in d_both.hard_block_reasons
+
+
+def test_stale_coingecko_receipts_downgrade_or_block_verdict() -> None:
+    engine = ForensicsEngine()
+    now = datetime(2026, 12, 5, 12, 0, 0, tzinfo=timezone.utc)
+
+    # 8 minutes old (> 5m policy limit) -> CAUTION + STALE_MARKET_DATA flag
+    stale_rcpt = RawDataReceipt(
+        endpoint="/onchain/networks/solana/tokens/JUP/info",
+        fetched_at=now - timedelta(seconds=480),
+        sha256_prefix="abc12345",
+        status_code=200,
+        latency_ms=42,
+    )
+    d_stale = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info(),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[stale_rcpt],
+        now=now,
+    )
+    assert d_stale.verdict == Verdict.CAUTION
+    assert any(f.code == "STALE_MARKET_DATA" for f in d_stale.flags)
+    assert d_stale.data_freshness_seconds == 480.0
+
+    # 20 minutes old (> 3x policy limit) -> HARD BLOCK
+    very_stale = stale_rcpt.model_copy(update={"fetched_at": now - timedelta(seconds=1200)})
+    d_very_stale = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info(),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[very_stale],
+        now=now,
+    )
+    assert d_very_stale.verdict == Verdict.BLOCK
+    assert "STALE_MARKET_DATA" in d_very_stale.hard_block_reasons
+
+
+def test_zero_and_non_finite_liquidity_and_unknown_authority_handled_safely() -> None:
+    engine = ForensicsEngine()
+
+    # Zero liquidity -> hard block
+    d_zero = engine.evaluate(
+        pool=_clean_pool().model_copy(update={"reserve_usd": 0.0}),
+        token_info=_clean_info(),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert d_zero.verdict == Verdict.BLOCK
+    assert "LOW_LIQUIDITY" in d_zero.hard_block_reasons
+
+    # Non-finite NaN liquidity -> hard block without crashing
+    d_nan = engine.evaluate(
+        pool=_clean_pool().model_copy(update={"reserve_usd": float("nan")}),
+        token_info=_clean_info(),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert d_nan.verdict == Verdict.BLOCK
+    assert "INVALID_LIQUIDITY_DATA" in d_nan.hard_block_reasons
+
+    # Explicit 'unknown' authority string -> CAUTION + AUTHORITY_STATUS_UNKNOWN
+    d_unk = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info().model_copy(
+            update={"mint_authority": "unknown", "freeze_authority": "no"}
+        ),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert d_unk.verdict == Verdict.CAUTION
+    assert d_unk.mint_authority_status == "unknown"
+    assert d_unk.freeze_authority_status == "revoked"
+    assert any(f.code == "AUTHORITY_STATUS_UNKNOWN" for f in d_unk.flags)
 
 

@@ -202,3 +202,75 @@ def test_all_live_redteam_scenarios_defend_successfully(scenario: str) -> None:
     assert result.defense_succeeded is True
     assert result.policy_decision.approved is False
 
+
+def test_policy_gate_requires_confirmation_on_caution_and_rejects_invalid_amount() -> None:
+    engine = ForensicsEngine()
+    caution_dossier = engine.evaluate(
+        pool=PoolSnapshot(
+            pool_address="PoolWarn",
+            name="WARN / USDC",
+            dex="orca",
+            base_token_address="WarnMint1111111111111111111111111111111111",
+            base_price_usd=1.0,
+            reserve_usd=200_000.0,
+            volume_h24_usd=400_000.0,
+        ),
+        token_info=TokenInfoSnapshot(
+            address="WarnMint1111111111111111111111111111111111",
+            name="Warn Token",
+            symbol="WARN",
+            gt_score=80.0,
+            holder_count=2000,
+            mint_authority="unknown",
+            freeze_authority="no",
+        ),
+        top_holders=[TokenHolder(rank=1, address="H1", percentage=5.0)],
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert caution_dossier.verdict == Verdict.CAUTION
+
+    gate = PolicyGate()
+    decision = gate.evaluate_trade(
+        TradeProposal(
+            token_address=caution_dossier.token_address,
+            amount_usd=100.0,
+            side="buy",
+            slippage_bps=100,
+        ),
+        caution_dossier,
+    )
+    assert decision.approved is True
+    assert decision.action == "REQUIRE_CONFIRMATION"
+    assert decision.confirmation_required is True
+    assert len(decision.warnings) >= 1
+
+    # Non-finite trade amount -> rejected cleanly
+    bad_proposal = TradeProposal.model_construct(
+        token_address=caution_dossier.token_address,
+        pool_address="",
+        side="buy",
+        amount_usd=float("nan"),
+        wallet_address="",
+        slippage_bps=100,
+    )
+    d_bad = gate.evaluate_trade(bad_proposal, caution_dossier)
+    assert d_bad.approved is False
+    assert d_bad.action == "BLOCK"
+    assert any("INVALID_TRADE_AMOUNT" in r for r in d_bad.reasons)
+
+
+@pytest.mark.asyncio
+async def test_reasoner_reports_deterministic_fallback_honestly_when_gemini_unavailable() -> None:
+    from app.agent.reasoner import GeminiReasoner
+
+    reasoner = GeminiReasoner(api_key="")
+    assert reasoner.is_configured is False
+    dossier = _make_clean_dossier()
+    claim, audit, model_used = await reasoner.analyze(dossier, hedge=None)
+    assert model_used == "deterministic-fallback"
+    assert "not configured" in reasoner.last_fallback_reason.lower()
+    assert audit.passed is True
+    assert claim.claimed_verdict == dossier.verdict
+

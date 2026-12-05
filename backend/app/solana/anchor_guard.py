@@ -100,6 +100,45 @@ class AnchorPolicyClient:
         lamports = int(((data.get("result") or {}).get("value")) or 0)
         return round(lamports / 1_000_000_000, 6)
 
+    async def get_signature_status(self, signature: str) -> dict[str, Any]:
+        """Verify actual onchain confirmation status on Solana RPC (submitted vs confirmed vs failed)."""
+        sig = str(Signature.from_string(signature.strip()))
+        data = await self._rpc(
+            "getSignatureStatuses",
+            [[sig], {"searchTransactionHistory": True}],
+        )
+        values = (data.get("result") or {}).get("value") or []
+        entry = values[0] if values else None
+        if entry is None:
+            return {
+                "signature": sig,
+                "cluster": self.cluster,
+                "status": "submitted",
+                "confirmed": False,
+                "slot": None,
+                "err": None,
+            }
+        err = entry.get("err")
+        conf = entry.get("confirmationStatus") or "processed"
+        if err is not None:
+            return {
+                "signature": sig,
+                "cluster": self.cluster,
+                "status": "failed",
+                "confirmed": False,
+                "slot": entry.get("slot"),
+                "err": err,
+            }
+        is_confirmed = conf in ("confirmed", "finalized")
+        return {
+            "signature": sig,
+            "cluster": self.cluster,
+            "status": conf if is_confirmed else "submitted",
+            "confirmed": is_confirmed,
+            "slot": entry.get("slot"),
+            "err": None,
+        }
+
     async def get_recent_blockhash(self) -> Hash:
         data = await self._rpc("getLatestBlockhash", [{"commitment": "confirmed"}])
         bh = ((data.get("result") or {}).get("value") or {}).get("blockhash")

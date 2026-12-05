@@ -33,7 +33,7 @@ export function RedTeamTab() {
       const res = await tailguardApi.simulateRedTeam(scenario);
       setResult(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to run red-team simulation. Verify the backend is running on port 8000.");
+      setError(err instanceof Error ? err.message : "Failed to run red-team simulation. Verify the TailGuard backend is reachable.");
     } finally {
       setLoading(null);
     }
@@ -44,16 +44,19 @@ export function RedTeamTab() {
       <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-white">
+            <div className="inline-flex items-center gap-2 rounded-lg border border-[#F59E0B]/35 bg-[#271E0F] px-2.5 py-1 font-data text-[11px] font-semibold text-[#FCD34D]">
+              SIMULATED TEST MODE (not live token data)
+            </div>
+            <h1 className="mt-2.5 text-xl font-semibold tracking-tight text-white">
               Adversarial red-team harness
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-[#8E98AD]">
-              Test how TailGuard handles prompt injection, hallucinated CoinGecko figures, and spend-cap bypasses.
-              Deterministic rules and PolicyGate stay enforced even if the language model is compromised.
+              Run deterministic attack fixtures to verify how TailGuard handles prompt injection, fabricated CoinGecko figures, and spend-cap bypasses.
+              Live token audits remain separate on the Swap &amp; Guard tab.
             </p>
           </div>
           <span className="font-data text-xs text-[#8E98AD]">
-            Verified by 21 backend pytest security checks
+            Covered by automated backend pytest suite
           </span>
         </div>
 

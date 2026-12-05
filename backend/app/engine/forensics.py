@@ -48,6 +48,7 @@ class PolicyThresholds(BaseModel):
     max_1m_volatility_pct: float = 25.0
     max_trade_size_usd: float = 500.0
     daily_spend_cap_usd: float = 2_000.0
+    max_data_age_seconds: int = 300
     kill_switch_active: bool = False
 
 
@@ -123,8 +124,17 @@ class ForensicDossier(BaseModel):
     holders_7d: list[HolderPoint] = Field(default_factory=list)
     mint_authority_active: bool = False
     freeze_authority_active: bool = False
+    mint_authority_status: str = "revoked"  # "active" | "revoked" | "unknown"
+    freeze_authority_status: str = "revoked"  # "active" | "revoked" | "unknown"
     is_honeypot: str | bool = "unknown"
     launchpad_graduated: bool | None = None
+    data_missing_sources: list[str] = Field(default_factory=list)
+    data_stale_sources: list[str] = Field(default_factory=list)
+    data_freshness_seconds: float | None = None
+    scoring_methodology_note: str = (
+        "Rule-based deterministic score starting at 100 minus explicit penalties. "
+        "Passing these checks does not prove a token is risk-free."
+    )
     receipts: list[RawDataReceipt] = Field(default_factory=list)
     dossier_hash: str = ""
 
@@ -146,12 +156,19 @@ class ForensicsEngine:
         ohlcv_1m: list[OHLCVCandle],
         holders_chart: list[tuple[str, int]] | None = None,
         receipts: list[RawDataReceipt] | None = None,
+        missing_sources: list[str] | None = None,
         policy_override: PolicyThresholds | None = None,
+        now: datetime | None = None,
     ) -> ForensicDossier:
         policy = policy_override or self.policy
+        eval_now = now or datetime.now(timezone.utc)
         score = 100
         flags: list[RiskFlag] = []
         hard_blocks: list[str] = []
+        missing_list = list(dict.fromkeys(missing_sources or []))
+        missing_set = set(missing_list)
+        stale_sources: list[str] = []
+        max_age_seconds: float | None = None
 
         # 0. Emergency Kill Switch
         if policy.kill_switch_active:
@@ -167,10 +184,128 @@ class ForensicsEngine:
             )
             hard_blocks.append("KILL_SWITCH_ACTIVE")
 
+        # 0b. Data Availability & Freshness Verification (unknown/stale != passed)
+        if "token_info" in missing_set:
+            flags.append(
+                RiskFlag(
+                    code="DATA_UNAVAILABLE_SECURITY",
+                    severity=RiskTier.CRITICAL,
+                    title="Token Security Metadata Unavailable",
+                    detail=(
+                        "CoinGecko /tokens/{address}/info failed or timed out. "
+                        "Authority and holder security cannot be verified and is not treated as passed."
+                    ),
+                    penalty=35,
+                    hard_block=True,
+                    observed_value="unavailable",
+                    threshold_value="required",
+                )
+            )
+            hard_blocks.append("DATA_UNAVAILABLE_SECURITY")
+            score -= 35
+
+        missing_critical_forensics = [s for s in ("top_holders", "top_traders") if s in missing_set]
+        if missing_critical_forensics:
+            both_missing = len(missing_critical_forensics) >= 2
+            penalty = 30 if both_missing else 18
+            flags.append(
+                RiskFlag(
+                    code="DATA_UNAVAILABLE_FORENSICS",
+                    severity=RiskTier.CRITICAL if both_missing else RiskTier.HIGH,
+                    title="Onchain Holder or Trader Forensics Unavailable",
+                    detail=(
+                        f"Missing CoinGecko dataset(s): {', '.join(missing_critical_forensics)}. "
+                        "Unavailable metrics are marked unknown and not treated as passed."
+                    ),
+                    penalty=penalty,
+                    hard_block=both_missing,
+                    observed_value=missing_critical_forensics,
+                    threshold_value="available",
+                )
+            )
+            if both_missing:
+                hard_blocks.append("DATA_UNAVAILABLE_FORENSICS")
+            score -= penalty
+
+        missing_optional = [
+            s for s in ("recent_trades", "ohlcv_1m", "holders_chart") if s in missing_set
+        ]
+        if missing_optional:
+            flags.append(
+                RiskFlag(
+                    code="PARTIAL_DATA_UNAVAILABLE",
+                    severity=RiskTier.MEDIUM,
+                    title="Supplemental Market Telemetry Unavailable",
+                    detail=(
+                        f"Optional CoinGecko dataset(s) unavailable: {', '.join(missing_optional)}. "
+                        "Checks depending on these feeds are reported as unknown."
+                    ),
+                    penalty=6,
+                    observed_value=missing_optional,
+                )
+            )
+            score -= 6
+
+        for rcpt in receipts or []:
+            fetched = rcpt.fetched_at
+            if fetched.tzinfo is None:
+                fetched = fetched.replace(tzinfo=timezone.utc)
+            age_s = max(0.0, (eval_now - fetched).total_seconds())
+            if max_age_seconds is None or age_s > max_age_seconds:
+                max_age_seconds = round(age_s, 1)
+            if age_s > policy.max_data_age_seconds:
+                stale_sources.append(rcpt.endpoint)
+
+        if stale_sources:
+            severely_stale = (max_age_seconds or 0.0) > (policy.max_data_age_seconds * 3)
+            penalty = 30 if severely_stale else 16
+            flags.append(
+                RiskFlag(
+                    code="STALE_MARKET_DATA",
+                    severity=RiskTier.CRITICAL if severely_stale else RiskTier.HIGH,
+                    title="Stale CoinGecko Market Data",
+                    detail=(
+                        f"{len(stale_sources)} CoinGecko receipt(s) are {max_age_seconds:.0f}s old "
+                        f"(policy freshness limit {policy.max_data_age_seconds}s)."
+                    ),
+                    penalty=penalty,
+                    hard_block=severely_stale,
+                    observed_value=max_age_seconds,
+                    threshold_value=policy.max_data_age_seconds,
+                )
+            )
+            if severely_stale:
+                hard_blocks.append("STALE_MARKET_DATA")
+            score -= penalty
+
         # 1. Mint / Freeze Authority & Honeypot Checks
-        mint_active = self._is_authority_active(token_info.mint_authority)
-        freeze_active = self._is_authority_active(token_info.freeze_authority)
+        mint_status = self._authority_status(
+            token_info.mint_authority, source_missing=("token_info" in missing_set)
+        )
+        freeze_status = self._authority_status(
+            token_info.freeze_authority, source_missing=("token_info" in missing_set)
+        )
+        mint_active = mint_status == "active"
+        freeze_active = freeze_status == "active"
         honeypot_flagged = str(token_info.is_honeypot).lower() in ("true", "yes", "1")
+
+        if "token_info" not in missing_set and (
+            mint_status == "unknown" or freeze_status == "unknown"
+        ):
+            flags.append(
+                RiskFlag(
+                    code="AUTHORITY_STATUS_UNKNOWN",
+                    severity=RiskTier.MEDIUM,
+                    title="Token Authority Status Unknown",
+                    detail=(
+                        f"Mint authority={mint_status}, freeze authority={freeze_status}. "
+                        "Unknown authority values are not treated as verified revoked."
+                    ),
+                    penalty=8,
+                    observed_value={"mint": mint_status, "freeze": freeze_status},
+                )
+            )
+            score -= 8
 
         if honeypot_flagged:
             flags.append(
@@ -218,9 +353,26 @@ class ForensicsEngine:
             score -= 30
 
         # 2. Liquidity Depth & Wash-Trade Ratio
-        liq = pool.reserve_usd
-        vol_to_liq = round(pool.volume_h24_usd / liq, 2) if liq > 0 else 0.0
-        if liq < policy.min_liquidity_usd:
+        raw_liq = pool.reserve_usd
+        liq = raw_liq if (math.isfinite(raw_liq) and raw_liq >= 0.0) else 0.0
+        raw_vol24 = pool.volume_h24_usd if (math.isfinite(pool.volume_h24_usd) and pool.volume_h24_usd >= 0.0) else 0.0
+        vol_to_liq = round(raw_vol24 / liq, 2) if liq > 0 else 0.0
+        if not math.isfinite(raw_liq) or raw_liq < 0.0:
+            flags.append(
+                RiskFlag(
+                    code="INVALID_LIQUIDITY_DATA",
+                    severity=RiskTier.CRITICAL,
+                    title="Invalid Pool Liquidity Value",
+                    detail=f"Observed pool reserve value ({raw_liq}) is invalid or non-finite.",
+                    penalty=40,
+                    hard_block=True,
+                    observed_value=str(raw_liq),
+                    threshold_value=policy.min_liquidity_usd,
+                )
+            )
+            hard_blocks.append("INVALID_LIQUIDITY_DATA")
+            score -= 40
+        elif liq < policy.min_liquidity_usd:
             is_extreme = liq < (policy.min_liquidity_usd * 0.4)
             penalty = 35 if is_extreme else 20
             flags.append(
@@ -253,13 +405,17 @@ class ForensicsEngine:
 
         # 3. Holder Concentration (excluding labeled LP vaults!)
         non_lp_holders = [
-            h for h in top_holders if (h.label or "").strip().upper() not in ("LP", "POOL", "AMM")
+            h
+            for h in top_holders
+            if (h.label or "").strip().upper() not in ("LP", "POOL", "AMM")
+            and math.isfinite(h.percentage)
+            and h.percentage >= 0.0
         ]
         non_lp_top_10_pct = round(sum(h.percentage for h in non_lp_holders[:10]), 3)
         largest_non_lp_pct = round(max((h.percentage for h in non_lp_holders), default=0.0), 3)
         effective_top10 = non_lp_top_10_pct if non_lp_holders else token_info.top_10_holder_pct
 
-        if effective_top10 > policy.max_top10_non_lp_pct:
+        if "top_holders" not in missing_set and effective_top10 > policy.max_top10_non_lp_pct:
             flags.append(
                 RiskFlag(
                     code="WHALE_CONCENTRATION",
@@ -298,7 +454,7 @@ class ForensicsEngine:
                 hard_blocks.append("SINGLE_WHALE_DOMINANCE")
             score -= 15
 
-        if token_info.holder_count < policy.min_holder_count:
+        if "token_info" not in missing_set and token_info.holder_count < policy.min_holder_count:
             flags.append(
                 RiskFlag(
                     code="THIN_HOLDER_BASE",
@@ -454,10 +610,11 @@ class ForensicsEngine:
 
         # Final Score, Tier & Verdict
         safety_score = max(0, min(100, int(round(score))))
+        has_uncertainty_warning = bool(missing_critical_forensics or stale_sources or mint_status == "unknown" or freeze_status == "unknown")
         if hard_blocks or safety_score < 45:
             risk_tier = RiskTier.CRITICAL if (hard_blocks or safety_score < 30) else RiskTier.HIGH
             verdict = Verdict.BLOCK
-        elif safety_score < 72:
+        elif safety_score < 72 or has_uncertainty_warning:
             risk_tier = RiskTier.MEDIUM
             verdict = Verdict.CAUTION
         else:
@@ -501,7 +658,7 @@ class ForensicsEngine:
             image_url=token_info.image_url,
             dex=pool.dex,
             pair_name=pool.name,
-            generated_at=datetime.now(timezone.utc),
+            generated_at=eval_now,
             safety_score=safety_score,
             risk_tier=risk_tier,
             verdict=verdict,
@@ -513,30 +670,38 @@ class ForensicsEngine:
             holders_7d=ordered_holders,
             mint_authority_active=mint_active,
             freeze_authority_active=freeze_active,
+            mint_authority_status=mint_status,
+            freeze_authority_status=freeze_status,
             is_honeypot=token_info.is_honeypot,
             launchpad_graduated=token_info.launchpad_graduated,
+            data_missing_sources=missing_list,
+            data_stale_sources=stale_sources,
+            data_freshness_seconds=max_age_seconds,
             receipts=receipts or [],
         )
         dossier.dossier_hash = self._hash_dossier(dossier)
         return dossier
 
     @staticmethod
+    def _authority_status(val: str | bool | None, *, source_missing: bool = False) -> str:
+        """Return explicit 'active' | 'revoked' | 'unknown' for SPL authority fields."""
+        if source_missing:
+            return "unknown"
+        if val is None:
+            return "revoked"
+        if isinstance(val, bool):
+            return "active" if val else "revoked"
+        normalized = str(val).strip().lower()
+        if normalized in ("unknown", ""):
+            return "unknown"
+        if normalized in ("no", "false", "none", "null", "0", "revoked", "disabled"):
+            return "revoked"
+        return "active"
+
+    @staticmethod
     def _is_authority_active(val: str | bool | None) -> bool:
         """CoinGecko returns 'no'/'false'/'revoked'/None when authority is disabled."""
-        if val is None or isinstance(val, bool):
-            return bool(val)
-        normalized = str(val).strip().lower()
-        return normalized not in (
-            "",
-            "no",
-            "false",
-            "none",
-            "null",
-            "0",
-            "revoked",
-            "unknown",
-            "disabled",
-        )
+        return ForensicsEngine._authority_status(val) == "active"
 
     @staticmethod
     def _compute_1m_volatility(candles: list[OHLCVCandle]) -> float:

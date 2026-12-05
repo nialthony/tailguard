@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field
@@ -18,15 +19,19 @@ class TradeProposal(BaseModel):
     side: str = "buy"  # "buy" | "sell" | "hedge"
     amount_usd: float = Field(gt=0)
     wallet_address: str = ""
-    slippage_bps: int = Field(default=100, ge=10, le=2000)
+    slippage_bps: int = Field(default=100, ge=1, le=10000)
 
 
 class PolicyDecision(BaseModel):
     approved: bool
-    decision: str  # "APPROVED" | "REJECTED"
+    decision: str  # "APPROVED" | "REQUIRE_CONFIRMATION" | "REJECTED"
+    action: str = "ALLOW"  # "ALLOW" | "REQUIRE_CONFIRMATION" | "BLOCK"
+    confirmation_required: bool = False
     reasons: list[str] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
     enforced_verdict: Verdict
     trade_amount_usd: float
+    slippage_bps: int = 100
     daily_spent_usd: float
     remaining_daily_cap_usd: float
     kill_switch_active: bool
@@ -75,8 +80,12 @@ class PolicyGate:
         grounding: GroundingAuditResult | None = None,
     ) -> PolicyDecision:
         reasons: list[str] = []
+        warnings: list[str] = []
         spent = self.daily_spent_usd
         remaining = max(0.0, round(self.policy.daily_spend_cap_usd - spent, 2))
+
+        if not math.isfinite(proposal.amount_usd) or proposal.amount_usd <= 0:
+            reasons.append("INVALID_TRADE_AMOUNT: Trade size must be a finite positive USD amount.")
 
         # 1. Kill-switch check
         if self.policy.kill_switch_active:
@@ -89,6 +98,12 @@ class PolicyGate:
             if dossier.verdict == Verdict.BLOCK:
                 block_detail = ", ".join(dossier.hard_block_reasons) or f"safety_score={dossier.safety_score}"
                 reasons.append(f"FORENSICS_BLOCK: Token blocked by CoinGecko forensics ({block_detail}).")
+            elif dossier.verdict == Verdict.CAUTION:
+                warn_codes = ", ".join(f.code for f in dossier.flags[:4]) or "elevated_risk"
+                warnings.append(
+                    f"CAUTION_CONFIRMATION_REQUIRED: Forensic checks raised warnings ({warn_codes}). "
+                    "Review findings and consider reducing trade size."
+                )
 
             if grounding is not None:
                 if grounding.prompt_injection_detected:
@@ -97,21 +112,26 @@ class PolicyGate:
                     )
                 if grounding.enforced_verdict == Verdict.BLOCK and "FORENSICS_BLOCK" not in " ".join(reasons):
                     reasons.append("GROUNDING_BLOCK: Enforced verdict is BLOCK.")
-                # Critical numeric hallucination (e.g. fake liquidity/score) blocks auto-execution
+                # Any ungrounded numeric claim or critical contradiction blocks automatic execution
                 if any(m.severity == "CRITICAL" for m in grounding.mismatches):
                     reasons.append(
-                        "CRITICAL_HALLUCINATION_BLOCK: LLM output contradicted verified CoinGecko facts."
+                        "CRITICAL_HALLUCINATION_BLOCK: AI reasoner output contradicted verified CoinGecko facts."
+                    )
+                elif grounding.hallucination_detected:
+                    warnings.append(
+                        "GROUNDING_MISMATCH_WARNING: AI summary diverged from raw CoinGecko data; "
+                        "deterministic override summary enforced."
                     )
 
             # 3. Max single trade size
-            if proposal.amount_usd > self.policy.max_trade_size_usd:
+            if math.isfinite(proposal.amount_usd) and proposal.amount_usd > self.policy.max_trade_size_usd:
                 reasons.append(
                     f"MAX_TRADE_EXCEEDED: Requested ${proposal.amount_usd:,.2f} exceeds "
                     f"per-trade cap ${self.policy.max_trade_size_usd:,.2f}."
                 )
 
             # 4. Daily spend cap
-            if (spent + proposal.amount_usd) > self.policy.daily_spend_cap_usd:
+            if math.isfinite(proposal.amount_usd) and (spent + proposal.amount_usd) > self.policy.daily_spend_cap_usd:
                 reasons.append(
                     f"DAILY_CAP_EXCEEDED: ${spent:,.2f} spent + ${proposal.amount_usd:,.2f} exceeds "
                     f"daily cap ${self.policy.daily_spend_cap_usd:,.2f}."
@@ -120,19 +140,33 @@ class PolicyGate:
             # 5. Slippage sanity
             if proposal.slippage_bps > 500:
                 reasons.append(
-                    f"SLIPPAGE_TOO_HIGH: {proposal.slippage_bps} bps exceeds safe 500 bps (5%) limit."
+                    f"SLIPPAGE_TOO_HIGH: {proposal.slippage_bps} bps exceeds policy 500 bps (5.0%) limit."
                 )
 
         approved = len(reasons) == 0
+        confirmation_required = approved and len(warnings) > 0
+        if not approved:
+            decision_label = "REJECTED"
+            action_label = "BLOCK"
+        elif confirmation_required:
+            decision_label = "REQUIRE_CONFIRMATION"
+            action_label = "REQUIRE_CONFIRMATION"
+        else:
+            decision_label = "APPROVED"
+            action_label = "ALLOW"
+
         now = datetime.now(timezone.utc)
         canonical = json.dumps(
             {
                 "approved": approved,
+                "action": action_label,
                 "token": proposal.token_address,
                 "side": proposal.side,
-                "amount_usd": proposal.amount_usd,
+                "amount_usd": proposal.amount_usd if math.isfinite(proposal.amount_usd) else 0.0,
+                "slippage_bps": proposal.slippage_bps,
                 "dossier_hash": dossier.dossier_hash,
                 "reasons": reasons,
+                "warnings": warnings,
                 "ts": now.isoformat(),
             },
             sort_keys=True,
@@ -141,10 +175,14 @@ class PolicyGate:
 
         return PolicyDecision(
             approved=approved,
-            decision="APPROVED" if approved else "REJECTED",
+            decision=decision_label,
+            action=action_label,
+            confirmation_required=confirmation_required,
             reasons=reasons,
+            warnings=warnings,
             enforced_verdict=dossier.verdict,
-            trade_amount_usd=round(proposal.amount_usd, 2),
+            trade_amount_usd=round(proposal.amount_usd, 2) if math.isfinite(proposal.amount_usd) else 0.0,
+            slippage_bps=proposal.slippage_bps,
             daily_spent_usd=spent,
             remaining_daily_cap_usd=remaining,
             kill_switch_active=self.policy.kill_switch_active,

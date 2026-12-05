@@ -9,13 +9,16 @@ export interface HealthStatus {
   service: string;
   version: string;
   coingecko_pro_mode: boolean;
+  coingecko_configured?: boolean;
   coingecko_mcp_url: string;
   mcp_tools_available: number;
   gemini_model: string;
+  gemini_configured?: boolean;
   solana_cluster: string;
   anchor_program_id: string;
   x402_enabled: boolean;
   x402_price_usdc: number;
+  x402_devnet_onchain_strict?: boolean;
   kill_switch_active: boolean;
   daily_spent_usd: number;
   daily_cap_usd: number;
@@ -110,8 +113,14 @@ export interface ForensicDossier {
   holders_7d?: HolderPoint[];
   mint_authority_active: boolean;
   freeze_authority_active: boolean;
+  mint_authority_status?: "active" | "revoked" | "unknown" | string;
+  freeze_authority_status?: "active" | "revoked" | "unknown" | string;
   is_honeypot: string | boolean;
   launchpad_graduated?: boolean | null;
+  data_missing_sources?: string[];
+  data_stale_sources?: string[];
+  data_freshness_seconds?: number | null;
+  scoring_methodology_note?: string;
   receipts: RawDataReceipt[];
   dossier_hash: string;
 }
@@ -176,9 +185,13 @@ export interface GroundingAuditResult {
 export interface PolicyDecision {
   approved: boolean;
   decision: string;
+  action?: "ALLOW" | "REQUIRE_CONFIRMATION" | "BLOCK" | string;
+  confirmation_required?: boolean;
   reasons: string[];
+  warnings?: string[];
   enforced_verdict: Verdict;
   trade_amount_usd: number;
+  slippage_bps?: number;
   daily_spent_usd: number;
   remaining_daily_cap_usd: number;
   kill_switch_active: boolean;
@@ -193,6 +206,8 @@ export interface ScoutReport {
   grounding_audit: GroundingAuditResult;
   policy_preview: PolicyDecision;
   model_used: string;
+  reasoner_mode?: "llm_gemini" | "deterministic_only" | "llm_unavailable_fallback" | string;
+  reasoner_note?: string;
   mcp_tools_available: number;
 }
 
@@ -222,6 +237,7 @@ export interface PolicyThresholds {
 
 export interface GuardedSwapResult {
   approved: boolean;
+  execution_status?: "blocked" | "quoted_not_executed" | "ready_to_sign" | "quote_unavailable" | string;
   policy_decision: PolicyDecision;
   quote?: {
     input_mint: string;
@@ -229,10 +245,20 @@ export interface GuardedSwapResult {
     in_amount: string;
     out_amount: string;
     price_impact_pct: number;
+    slippage_bps?: number;
     route_labels: string[];
   } | null;
   swap_transaction_base64?: string | null;
   message: string;
+}
+
+export interface TxStatusResponse {
+  signature: string;
+  cluster: string;
+  status: "submitted" | "confirmed" | "finalized" | "failed" | string;
+  confirmed: boolean;
+  slot: number | null;
+  err: unknown;
 }
 
 export interface BlinkCard {
@@ -299,14 +325,48 @@ export interface McpQueryResponse {
   };
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers || {}),
-    },
-  });
+async function apiFetch<T>(
+  path: string,
+  init?: RequestInit & { timeoutMs?: number }
+): Promise<T> {
+  const timeoutMs = init?.timeoutMs ?? 25_000;
+  const controller = new AbortController();
+  const externalSignal = init?.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers || {}),
+      },
+    });
+  } catch (err) {
+    if (controller.signal.aborted) {
+      if (externalSignal?.aborted) {
+        throw new DOMException("Request superseded", "AbortError");
+      }
+      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s (${path}).`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {
@@ -330,19 +390,25 @@ export const tailguardApi = {
     }),
   scoutFeed: (refresh = false, limit = 6) =>
     apiFetch<ScoutReport[]>(`/api/v1/scout/feed?refresh=${refresh}&limit=${limit}`),
-  inspectToken: (payload: {
-    token_address: string;
-    user_prompt?: string;
-    trade_amount_usd?: number;
-    use_llm?: boolean;
-  }) =>
+  inspectToken: (
+    payload: {
+      token_address: string;
+      user_prompt?: string;
+      trade_amount_usd?: number;
+      slippage_bps?: number;
+      use_llm?: boolean;
+    },
+    signal?: AbortSignal
+  ) =>
     apiFetch<ScoutReport>("/api/v1/inspect/token", {
       method: "POST",
       body: JSON.stringify(payload),
+      signal,
     }),
   prepareSwap: (payload: {
     token_address: string;
     amount_usd: number;
+    slippage_bps?: number;
     user_public_key?: string;
     side: "buy" | "hedge";
     user_prompt?: string;
@@ -357,6 +423,8 @@ export const tailguardApi = {
     apiFetch<{ address: string; cluster: string; sol_balance: number }>(
       `/api/v1/solana/balance/${encodeURIComponent(address)}`
     ),
+  getTxStatus: (signature: string) =>
+    apiFetch<TxStatusResponse>(`/api/v1/solana/tx/${encodeURIComponent(signature)}`),
   buildAnchorInitTx: (payload: { owner: string; agent_signer?: string }) =>
     apiFetch<UnsignedAnchorTx>("/api/v1/solana/anchor/init-tx", {
       method: "POST",
@@ -432,8 +500,8 @@ export const tailguardApi = {
   },
 };
 
-export function fmtUsd(v: number, compact = false): string {
-  if (!Number.isFinite(v)) return "$0.00";
+export function fmtUsd(v: number | null | undefined, compact = false): string {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "Unavailable";
   if (compact) {
     const abs = Math.abs(v);
     if (abs >= 1_000_000_000) return `$${(v / 1_000_000_000).toFixed(2)}B`;
@@ -445,6 +513,13 @@ export function fmtUsd(v: number, compact = false): string {
     currency: "USD",
     maximumFractionDigits: Math.abs(v) < 1 && v !== 0 ? 6 : 2,
   }).format(v);
+}
+
+export function fmtTimestamp(iso: string | null | undefined): string {
+  if (!iso) return "Unavailable";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Unavailable";
+  return d.toISOString().replace("T", " ").slice(0, 19) + " UTC";
 }
 
 export function shortAddr(addr: string): string {

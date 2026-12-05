@@ -173,7 +173,32 @@ export function X402PolicyTab({ connectedWallet = "", onWalletConnected }: X402P
         });
         const sig = await signAndSendBase64Tx(unsigned.transaction_base64);
         setPolicyTxSig(sig);
-        setPolicyMsg("Synced thresholds onchain to Solana Devnet PolicyConfig PDA.");
+        setPolicyMsg("Submitted update_policy tx to Solana Devnet; verifying confirmation...");
+        let confirmed = false;
+        let failed = false;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          try {
+            const st = await tailguardApi.getTxStatus(sig);
+            if (st.confirmed) {
+              confirmed = true;
+              break;
+            }
+            if (st.status === "failed") {
+              failed = true;
+              break;
+            }
+          } catch {
+            // retry
+          }
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+        setPolicyMsg(
+          failed
+            ? "Solana Devnet update_policy transaction failed onchain; check Solscan."
+            : confirmed
+            ? "Confirmed onchain update to Solana Devnet PolicyConfig PDA."
+            : "Submitted to Solana Devnet (not yet confirmed; verify signature on Solscan)."
+        );
       } else {
         setPolicyMsg(
           "Updated active PolicyGate thresholds (connect owner wallet with an initialized PDA to sync onchain)."

@@ -74,6 +74,7 @@ class InspectTokenRequest(BaseModel):
     token_address: str = Field(min_length=32, max_length=60)
     user_prompt: str = Field(default="", max_length=1000)
     trade_amount_usd: float = Field(default=100.0, gt=0, le=100_000)
+    slippage_bps: int = Field(default=100, ge=1, le=5000)
     use_llm: bool = True
 
 
@@ -82,7 +83,7 @@ class SwapPrepareRequest(BaseModel):
     amount_usd: float = Field(default=50.0, gt=0, le=100_000)
     user_public_key: str = ""
     side: str = Field(default="buy", description="buy | hedge")
-    slippage_bps: int = Field(default=100, ge=10, le=2000)
+    slippage_bps: int = Field(default=100, ge=1, le=5000)
     user_prompt: str = Field(default="", max_length=1000)
 
 
@@ -174,9 +175,11 @@ async def health() -> dict[str, Any]:
         "service": "tailguard",
         "version": "0.3.0",
         "coingecko_pro_mode": settings.is_pro_api,
+        "coingecko_configured": bool(settings.coingecko_api_key and not settings.coingecko_api_key.startswith("CG-xxx")),
         "coingecko_mcp_url": scout.mcp._mcp_url,
         "mcp_tools_available": scout._mcp_tools_count,
         "gemini_model": scout.reasoner._model,
+        "gemini_configured": scout.reasoner.is_configured,
         "solana_cluster": settings.solana_cluster,
         "anchor_program_id": str(anchor_client.program_id),
         "x402_enabled": settings.x402_enabled,
@@ -259,6 +262,7 @@ async def inspect_token(req: InspectTokenRequest, request: Request) -> ScoutRepo
             mint,
             user_prompt=req.user_prompt,
             trade_amount_usd=req.trade_amount_usd,
+            slippage_bps=req.slippage_bps,
             use_llm=req.use_llm,
         )
     except ValueError as exc:
@@ -330,6 +334,20 @@ async def get_solana_balance(address: str) -> dict[str, Any]:
         ) from exc
 
 
+@app.get("/api/v1/solana/tx/{signature}")
+async def get_solana_tx_status(signature: str) -> dict[str, Any]:
+    """Check real Solana RPC confirmation status (submitted vs confirmed vs finalized vs failed)."""
+    try:
+        return await anchor_client.get_signature_status(signature)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid Solana signature: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Solana RPC status check failed: {sanitize_error_message(exc)}",
+        ) from exc
+
+
 @app.post("/api/v1/solana/swap/prepare", response_model=GuardedSwapResult)
 async def prepare_guarded_swap(req: SwapPrepareRequest, request: Request) -> GuardedSwapResult:
     rate_limiter.check(request, bucket="swap")
@@ -356,6 +374,7 @@ async def prepare_guarded_swap(req: SwapPrepareRequest, request: Request) -> Gua
             mint,
             user_prompt=req.user_prompt,
             trade_amount_usd=req.amount_usd,
+            slippage_bps=req.slippage_bps,
             use_llm=bool(req.user_prompt),
         )
     except ValueError as exc:

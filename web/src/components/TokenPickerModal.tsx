@@ -23,6 +23,7 @@ const VERDICT_PILL: Record<Verdict, string> = {
 };
 
 const QUICK_MINTS = [
+  { symbol: "SOL", name: "Solana (baseline)", mint: "So11111111111111111111111111111111111111112" },
   { symbol: "JUP", name: "Jupiter", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
   { symbol: "BONK", name: "Bonk", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
   { symbol: "BRK.Bx", name: "Berkshire xStock", mint: "Xs6B6zawENwAbWVi7w92rjazLuAr5Az59qgWKcNb45x" },

@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Autonomous, policy-guarded long-tail forensics, RWA auto-hedging, and execution firewall on Solana.</strong><br />
+  <strong>Policy-guarded Solana long-tail forensics, grounded AI reasoning, and execution firewall.</strong><br />
   Built for <em>Long Tail: a CoinGecko API Hackathon on Solana</em> (Track: AI Agents).
 </p>
 
@@ -35,26 +35,39 @@
 
 Most crypto trading agents wrap a language model around a spot-price endpoint and hand it execution access. When fed newly launched Solana pools, those agents hallucinate liquidity, miss insider distribution, and fold under prompt injection.
 
-**TailGuard separates reasoning from enforcement.** A deterministic forensics engine evaluates live **CoinGecko Analyst API** onchain datasets and **CoinGecko Remote MCP** tool calls first, audits every **Gemini 3.5** output against raw SHA-256 data receipts, and gates every Solana swap behind both an offchain **PolicyGate** and a live **Anchor PolicyGuard** program on Solana Devnet.
+**TailGuard separates reasoning from enforcement.** A deterministic forensics engine evaluates live **CoinGecko Analyst API** onchain datasets and **CoinGecko Remote MCP** queries first, checks data freshness and availability (marking missing or stale feeds as unknown rather than passed), audits every **Gemini 3.5** structured brief against raw SHA-256 data receipts, and gates swap preparation behind both an offchain **PolicyGate** and an **Anchor PolicyGuard** program deployed on **Solana Devnet**.
 
-If a token fails forensic checks (active mint/freeze authority, honeypot flag, thin liquidity, non-LP whale concentration, or zero-cost insider dumping), TailGuard blocks the entry before Jupiter is called and routes defensive capital into tokenized safe-haven RWAs (such as Tokenized Gold or xStocks).
+> **Scope & Network Clarity:** Market forensics and token metadata use **live CoinGecko Solana data**. Anchor `PolicyConfig` / `AuditReceipt` PDAs and x402 verification run on **Solana Devnet** (never Mainnet). Jupiter `/quote` fetches real Solana routing quotes for preview only; TailGuard does not auto-execute Mainnet swaps. Passing TailGuard's checks does not prove a token is risk-free.
 
 ---
 
-## Live Deployments & Onchain Verification
+## 60-90 Second Judge Verification Flow (Golden Path)
 
-Every component listed below is deployed and verifiable right now:
+Open [tailguard-web.vercel.app](https://tailguard-web.vercel.app) and follow this sequence on the **Swap & Guard** tab:
 
-| Component | Target / Identifier | Verification Link |
+1. **Select a live Solana token/pool:** Pick any live trending Solana long-tail pool from the quick switcher or token picker, or click **`SOL (baseline)`** to compare a token that passes configured checks against a flagged pool.
+2. **Set trade size and slippage:** Enter a USDC amount (e.g., `$100`) and choose a max slippage (`0.5%`, `1.0%`, `3.0%`, or `6.0%` to verify PolicyGate's `5.0%` slippage cap).
+3. **Inspect CoinGecko data & per-factor findings:** Review the deterministic findings list (severity, observed value vs threshold, hard-block reason), click **`verify`** on the CoinGecko receipts counter to inspect exact endpoints, UTC timestamps, and SHA-256 prefixes, and note that missing or stale feeds are explicitly flagged rather than treated as passed.
+4. **Run AI explanation + Grounding Audit:** Click **`Run Gemini 3.5 audit`** (or open **`Custom prompt`** to test prompt injection). The panel distinguishes live Gemini 3.5 output from deterministic-only scans or fallback summaries and reports whether every numeric claim and verdict matched CoinGecko facts.
+5. **Verify PolicyGate & Quote Status:** Click the primary swap CTA. Blocked tokens or excessive slippage/size are rejected by `PolicyGate` before Jupiter is called (`NOT EXECUTED`). Allowed trades fetch a real Jupiter quote (`QUOTED ONLY`, never auto-executed on Mainnet).
+6. **Optional Solana Devnet Onchain Proof:** Connect a Solana Devnet wallet (Phantom/Solflare/Backpack on desktop, or Mobile Wallet Adapter 2.0 on Android), click **`Build Solana Devnet receipt tx`**, sign on **Devnet**, and observe RPC confirmation status (`Submitted` -> `Confirmed` / `Failed` via `GET /api/v1/solana/tx/{sig}`).
+
+---
+
+## Live Deployments & Verification Matrix
+
+| Component | Environment / Network | Verification Link |
 | :--- | :--- | :--- |
 | **Web Application** | Next.js 15 + Tailwind v4 (Vercel) | [tailguard-web.vercel.app](https://tailguard-web.vercel.app) |
-| **FastAPI Backend** | Python 3.12 + `uv` (Vercel) | [tailguard-six.vercel.app/health](https://tailguard-six.vercel.app/health) · [Swagger Docs](https://tailguard-six.vercel.app/docs) |
+| **FastAPI Backend** | Python 3.12 + `uv` (Vercel serverless) | [tailguard-six.vercel.app/health](https://tailguard-six.vercel.app/health) · [Swagger Docs](https://tailguard-six.vercel.app/docs) |
 | **Solana Actions / Blinks** | Spec v2.1.3 (`actions.json` + live card) | [actions.json](https://tailguard-six.vercel.app/actions.json) · [Open in dial.to](https://dial.to/?action=solana-action%3Ahttps%3A%2F%2Ftailguard-six.vercel.app%2Fapi%2Factions%2Ftailguard%2FJUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN) |
-| **x402 Micropayment Endpoint** | HTTP `402 Payment Required` (`$0.01 USDC`) | [GET /api/v1/x402/dossier/JUP...](https://tailguard-six.vercel.app/api/v1/x402/dossier/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN) |
-| **Anchor Program (sBPFv3)** | `9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM` | [Solscan Devnet Account](https://solscan.io/account/9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM?cluster=devnet) |
-| **Live `PolicyConfig` PDA** | `3FpTn8cTXppyaGRHQSWcmm9DgsKxms5GzVaUk77cjdxH` | [Solscan Devnet PDA](https://solscan.io/account/3FpTn8cTXppyaGRHQSWcmm9DgsKxms5GzVaUk77cjdxH?cluster=devnet) |
-| **Verified `initialize_policy` Tx** | `5Z82Bj6r...SQeisvY` | [Solscan Devnet Tx](https://solscan.io/tx/5Z82Bj6ruNgQmgxGZz65WcPzv5pkB7UsMw3SAV3pD5arVkCbwCo2U94HrhAob8wZA152uwhKcAJ8ZkuMzSQeisvY?cluster=devnet) |
-| **Verified `log_blocked_audit` Tx** | `wh8hzWXD...aEsgzf` (`AuditReceipt` PDA `DZiEFAA9...XYZR`) | [Solscan Devnet Tx](https://solscan.io/tx/wh8hzWXDCyfkYziLNPXapDn3vVwxBFs7cVFoyWm61KMxMfGHSw3m8uwiKo8VBP97kTnMfPxPrYpNUYrQcaEsgzf?cluster=devnet) |
+| **x402 Micropayment Endpoint** | HTTP `402` verified on **Solana Devnet RPC** | [GET /api/v1/x402/dossier/JUP...](https://tailguard-six.vercel.app/api/v1/x402/dossier/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN) |
+| **Anchor Program (sBPFv3)** | **Solana Devnet** (`9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM`) | [Solscan Devnet Account](https://solscan.io/account/9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM?cluster=devnet) |
+| **Initialized `PolicyConfig` PDA** | **Solana Devnet** (`3FpTn8cTXppyaGRHQSWcmm9DgsKxms5GzVaUk77cjdxH`) | [Solscan Devnet PDA](https://solscan.io/account/3FpTn8cTXppyaGRHQSWcmm9DgsKxms5GzVaUk77cjdxH?cluster=devnet) |
+| **`initialize_policy` Tx** | **Solana Devnet** (`5Z82Bj6r...SQeisvY`) | [Solscan Devnet Tx](https://solscan.io/tx/5Z82Bj6ruNgQmgxGZz65WcPzv5pkB7UsMw3SAV3pD5arVkCbwCo2U94HrhAob8wZA152uwhKcAJ8ZkuMzSQeisvY?cluster=devnet) |
+| **`log_blocked_audit` Tx** | **Solana Devnet** (`wh8hzWXD...aEsgzf`, Receipt PDA `DZiEFAA9...XYZR`) | [Solscan Devnet Tx](https://solscan.io/tx/wh8hzWXDCyfkYziLNPXapDn3vVwxBFs7cVFoyWm61KMxMfGHSw3m8uwiKo8VBP97kTnMfPxPrYpNUYrQcaEsgzf?cluster=devnet) |
+| **Red-Team Tab** | **Simulated Test Mode** (deterministic fixtures) | Separate from live CoinGecko audits; labeled in UI |
+| **Telegram Bot** | Local / self-hosted optional daemon (`app/bot/telegram_bot.py`) | Requires `TELEGRAM_BOT_TOKEN` (not hosted on Vercel) |
 
 ---
 
@@ -137,16 +150,31 @@ TailGuard uses 12 verified CoinGecko Analyst+ endpoints plus live Code-Mode MCP 
 
 ---
 
-## Adversarial Security & Automated Verification
+## Internal Security Review & Automated Verification
 
-Full findings, fixes, and live Solana Devnet onchain Anchor error-code proofs are documented in [SECURITY_AUDIT.md](SECURITY_AUDIT.md).
+Internal security review notes, remediations (`TG-01` through `TG-05`), and Solana Devnet Anchor simulation logs are documented in [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (this is an internal engineering log, not a third-party audit certification).
 
-TailGuard ships with **21 automated tests** verified on every push by [GitHub Actions CI](.github/workflows/ci.yml):
+TailGuard ships with **29 automated backend tests** verified on every push by [GitHub Actions CI](.github/workflows/ci.yml):
 
-- **`test_forensics_engine.py`** (7 tests): LP exclusion from non-LP top-10 concentration, mint/freeze/honeypot hard blocks, low-liquidity rugs, zero-cost insider dump detection, anomalous trade spikes, 1m volatility flags, and kill-switch override.
-- **`test_grounding_and_redteam.py`** (7 tests): grounded claim pass, hallucinated liquidity detection, verdict-tampering override, prompt-injection detection, per-trade and cumulative daily spend caps, slippage caps, defensive hedge exception, and all 3 live red-team scenarios.
-- **`test_rwa_hedge.py`** (1 test): safe-haven stability ranking and allocation scaling by risk tier.
-- **`test_solana_stack.py`** (6 tests): deterministic Anchor PDA/discriminator derivation, unsigned `solders` transaction serialization, Jupiter pre-quote refusal on blocked tokens, x402 HTTP 402 challenge + replay rejection, Solana Blinks spec headers, and Telegram kill-switch controls.
+- **`test_forensics_engine.py`** (12 tests): LP exclusion from non-LP top-10 concentration, mint/freeze/honeypot hard blocks, CoinGecko `"no"`/`"unknown"` authority parsing, mega-liquid outflow scaling, missing CoinGecko feeds (`DATA_UNAVAILABLE`), stale receipt enforcement (`STALE_MARKET_DATA`), zero/non-finite liquidity handling, anomalous trades, 1m volatility flags, and kill-switch override.
+- **`test_grounding_and_redteam.py`** (9 tests): grounded claim pass, hallucinated liquidity detection, verdict-tampering override, prompt-injection detection, `REQUIRE_CONFIRMATION` on `CAUTION` verdicts, invalid/non-finite trade amount rejection, per-trade and daily spend caps, slippage limits, defensive hedge exception, honest deterministic fallback when Gemini is unavailable, and all 3 simulated red-team scenarios.
+- **`test_rwa_hedge.py`** (1 test): RWA benchmark stability ranking and allocation scaling by risk tier.
+- **`test_solana_stack.py`** (7 tests): deterministic Anchor PDA/discriminator derivation, unsigned `solders` transaction serialization, Jupiter pre-quote refusal on blocked tokens, Jupiter upstream failure handling (`quote_unavailable` without fabricated output), strict Devnet x402 challenge + staleness/recipient/replay rejection, tx signature validation, path-traversal protection, policy safety floors, security headers, and Telegram kill-switch controls.
+
+## Required Services, Environment Variables & Limitations
+
+| Variable / Service | Required For | Behavior if Missing / Unavailable |
+| :--- | :--- | :--- |
+| `COINGECKO_API_KEY` | Live Solana pools, security info, top holders, top traders, wallet PnL, RWA markets | Demo/rate-limited fallback or HTTP `502`; missing sub-feeds are explicitly flagged `DATA_UNAVAILABLE` and never treated as passed |
+| `GEMINI_API_KEY` | Live Gemini 3.5 structured AI explanation (`POST /api/v1/inspect/token` with `use_llm=true`) | UI displays deterministic forensics summary labeled `Deterministic Fallback (AI unavailable)`; no AI text is fabricated |
+| `SOLANA_RPC_URL` (`devnet`) | Anchor `PolicyConfig` reads, tx building, Devnet SOL balance, tx confirmation status, strict x402 verification | Returns explicit RPC error; Devnet transactions are never falsely marked confirmed |
+| Solana Wallet (Phantom / Solflare / Backpack / Android MWA 2.0) | Optional onchain Devnet Anchor receipts, PDA updates, and Devnet x402 payments | Public forensic audits, grounding checks, Jupiter quote previews, Blinks, and Red-Team simulations work without connecting a wallet |
+| `TELEGRAM_BOT_TOKEN` | Optional self-hosted Telegram bot (`backend/app/bot/telegram_bot.py`) | Not hosted on Vercel serverless; run locally or on a worker host |
+
+**Known Limitations:**
+- Passing TailGuard's deterministic checks does not guarantee a token is free of rug-pull, smart-contract, or market risk.
+- Anchor `PolicyConfig` / `AuditReceipt` PDAs and x402 verification operate on **Solana Devnet**; Jupiter `/quote` reads Mainnet Solana pools for preview only and never auto-executes Mainnet swaps.
+- Offchain in-memory daily spend counters and x402 replay caches reset on serverless cold starts; persistent policy enforcement requires an initialized Devnet `PolicyConfig` PDA or external persistence.
 
 ---
 
@@ -161,6 +189,7 @@ TailGuard ships with **21 automated tests** verified on every push by [GitHub Ac
 | `GET` | `/api/v1/rwas/benchmarks` | Tokenized stocks and commodities safe-haven rankings |
 | `POST` | `/api/v1/mcp/query` | Live read-only CoinGecko Remote MCP (`execute` / `search_docs`) tool call |
 | `POST` | `/api/v1/solana/swap/prepare` | Policy-gated Jupiter swap or RWA auto-hedge quote and transaction builder |
+| `GET` | `/api/v1/solana/tx/{signature}` | Verify live Solana Devnet RPC confirmation status (`submitted`, `confirmed`, `finalized`, or `failed`) |
 | `GET` | `/api/v1/solana/anchor/policy/{owner}` | Derive and read live onchain `PolicyConfig` PDA state from Solana Devnet |
 | `POST` | `/api/v1/solana/anchor/init-tx` | Build unsigned Anchor `initialize_policy` transaction for Phantom |
 | `POST` | `/api/v1/solana/anchor/audit-tx` | Build unsigned Anchor `validate_and_record_execution` or `log_blocked_audit` tx |
@@ -188,7 +217,7 @@ uv sync --extra dev
 # Verify all 12 CoinGecko Analyst endpoints + Remote MCP live
 uv run python scripts/probe_coingecko.py
 
-# Run all 21 forensic, adversarial, and Solana tests
+# Run all 29 forensic, grounding, adversarial, and Solana tests
 uv run pytest -v
 
 # Start FastAPI server (http://localhost:8000)

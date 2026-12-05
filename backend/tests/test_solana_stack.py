@@ -98,8 +98,52 @@ async def test_jupiter_router_refuses_blocked_token_before_calling_jupiter() -> 
         side="buy",
     )
     assert res.approved is False
+    assert res.execution_status == "blocked"
     assert "BLOCKED" in res.message
     assert res.quote is None
+
+
+@pytest.mark.asyncio
+async def test_jupiter_quote_failure_returns_quote_unavailable_without_fabricating_output() -> None:
+    router = JupiterRouter()
+    gate = PolicyGate()
+
+    async def _boom(**_kwargs):
+        raise RuntimeError("Jupiter upstream 503 CG-secretLeak123456")
+
+    router.get_quote = _boom  # type: ignore[method-assign]
+
+    clean_dossier = ForensicsEngine().evaluate(
+        pool=PoolSnapshot(
+            pool_address="P2",
+            name="SOL / USDC",
+            base_token_address="So11111111111111111111111111111111111111112",
+            reserve_usd=500_000.0,
+        ),
+        token_info=TokenInfoSnapshot(
+            address="So11111111111111111111111111111111111111112",
+            symbol="SOL",
+            gt_score=90.0,
+            holder_count=10_000,
+            mint_authority="no",
+            freeze_authority="no",
+        ),
+        top_holders=[],
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    res = await router.prepare_guarded_swap(
+        policy_gate=gate,
+        dossier=clean_dossier,
+        amount_usd=50.0,
+        side="buy",
+    )
+    assert res.approved is True
+    assert res.execution_status == "quote_unavailable"
+    assert res.quote is None
+    assert "CG-secretLeak" not in res.message
+    assert "[REDACTED]" in res.message
 
 
 @pytest.mark.asyncio
@@ -220,6 +264,10 @@ def test_security_pubkey_path_traversal_policy_floors_and_headers() -> None:
     r_402 = client.get(f"/api/v1/x402/dossier/{SAMPLE_MINT}")
     assert r_402.status_code == 402
     assert "X-PAYMENT-REQUIRED" in r_402.headers
+
+    # Invalid Solana tx signature status check returns HTTP 400
+    r_bad_tx = client.get("/api/v1/solana/tx/not-a-valid-signature")
+    assert r_bad_tx.status_code == 400
 
 
 @pytest.mark.asyncio

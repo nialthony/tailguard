@@ -1,6 +1,8 @@
-# TailGuard Security Audit & Solana Devnet Verification Report
+# TailGuard Internal Security Review & Solana Devnet Verification Log
 
-**Date:** December 4, 2026  
+> **Disclaimer:** This document is an internal engineering security review and Devnet test log produced during development. It is **not** a third-party security audit or formal certification.
+
+**Date:** December 5, 2026  
 **Scope:** Anchor Smart Contract (`anchor/programs/tailguard_policy/src/lib.rs`), FastAPI Backend (`backend/app/`), x402 Solana Payment Gate (`backend/app/solana/x402.py`), Solana Blinks (`backend/app/solana/blinks.py`), and Next.js Web Client (`web/src/`).  
 **Target Cluster:** Solana Devnet (`9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM`, compiled for sBPFv3).
 
@@ -42,5 +44,6 @@ Simulated directly against live Devnet program [`9EazfSmrTX5UbMmMnVs5pyqPD6fLniV
 
 ## 3. Automated Test Suite Status
 
-- **Backend Security & Forensics (`uv run pytest -v`):** **21/21 PASSED** (covering all 5 findings above, zero-cost insider dumps, grounding overrides, prompt injection, Anchor tx serialization, x402 replay/staleness/recipient checks, and path traversal protection).
-- **Frontend Production Build (`npm run build`):** **PASS** (0 TypeScript errors, 0 ESLint errors, zero `demo_x402` or fake wallet fallbacks).
+- **Backend Security & Forensics (`uv run pytest -v`):** **29/29 PASSED** (covering all 5 findings above, missing/stale CoinGecko data, authority flag parsing, non-finite values, zero-cost insider dumps, grounding overrides, prompt injection, `REQUIRE_CONFIRMATION` on caution verdicts, Jupiter upstream failure handling, Anchor tx serialization, x402 replay/staleness/recipient checks, and path traversal protection).
+- **Frontend Production Build (`npm run build` & `tsc --noEmit`):** **PASS** (0 TypeScript errors; ESLint is not separately configured in `web/`; zero `demo_x402` or fake wallet fallbacks).
+
