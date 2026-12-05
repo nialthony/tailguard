@@ -139,6 +139,9 @@ class ForensicDossier(BaseModel):
     dossier_hash: str = ""
 
 
+WRAPPED_SOL_MINT = "So11111111111111111111111111111111111111112"
+
+
 class ForensicsEngine:
     """Computes deterministic, auditable safety verdicts without any LLM involvement."""
 
@@ -404,6 +407,19 @@ class ForensicsEngine:
             score -= 8
 
         # 3. Holder Concentration (excluding labeled LP vaults!)
+        # Distinguish established high-cap Solana assets (where CEX omnibus & DAO vaults
+        # appear in top-10) from long-tail tokens (strict hard-block on whale concentration).
+        raw_fdv = pool.fdv_usd if (math.isfinite(pool.fdv_usd) and pool.fdv_usd >= 0.0) else 0.0
+        is_wrapped_sol = (
+            token_info.address == WRAPPED_SOL_MINT or pool.base_token_address == WRAPPED_SOL_MINT
+        )
+        is_established_high_cap = is_wrapped_sol or (
+            raw_fdv >= 50_000_000.0
+            and liq >= 150_000.0
+            and token_info.holder_count >= 10_000
+            and token_info.gt_score >= 55.0
+        )
+
         non_lp_holders = [
             h
             for h in top_holders
@@ -416,25 +432,47 @@ class ForensicsEngine:
         effective_top10 = non_lp_top_10_pct if non_lp_holders else token_info.top_10_holder_pct
 
         if "top_holders" not in missing_set and effective_top10 > policy.max_top10_non_lp_pct:
-            flags.append(
-                RiskFlag(
-                    code="WHALE_CONCENTRATION",
-                    severity=RiskTier.HIGH,
-                    title="High Top-10 Non-LP Holder Concentration",
-                    detail=(
-                        f"Top 10 non-LP wallets hold {effective_top10:.2f}% of supply "
-                        f"(policy max {policy.max_top10_non_lp_pct:.1f}%)."
-                    ),
-                    penalty=22,
-                    hard_block=True,
-                    observed_value=effective_top10,
-                    threshold_value=policy.max_top10_non_lp_pct,
+            if is_established_high_cap:
+                flags.append(
+                    RiskFlag(
+                        code="HIGH_CAP_CUSTODY_CONCENTRATION",
+                        severity=RiskTier.MEDIUM,
+                        title="High-Cap Top-10 Concentration (CEX / DAO Custody)",
+                        detail=(
+                            f"Top 10 non-LP wallets hold {effective_top10:.1f}% on an established high-cap "
+                            f"asset (${raw_fdv:,.0f} FDV, {token_info.holder_count:,} holders; typically CEX/DAO vaults)."
+                        ),
+                        penalty=10,
+                        hard_block=False,
+                        observed_value=effective_top10,
+                        threshold_value=policy.max_top10_non_lp_pct,
+                    )
                 )
-            )
-            hard_blocks.append("WHALE_CONCENTRATION")
-            score -= 22
+                score -= 10
+            else:
+                flags.append(
+                    RiskFlag(
+                        code="WHALE_CONCENTRATION",
+                        severity=RiskTier.HIGH,
+                        title="High Top-10 Non-LP Holder Concentration",
+                        detail=(
+                            f"Top 10 non-LP wallets hold {effective_top10:.2f}% of supply "
+                            f"(policy max {policy.max_top10_non_lp_pct:.1f}%)."
+                        ),
+                        penalty=22,
+                        hard_block=True,
+                        observed_value=effective_top10,
+                        threshold_value=policy.max_top10_non_lp_pct,
+                    )
+                )
+                hard_blocks.append("WHALE_CONCENTRATION")
+                score -= 22
 
-        if largest_non_lp_pct > policy.max_single_non_lp_holder_pct:
+        if (
+            "top_holders" not in missing_set
+            and largest_non_lp_pct > policy.max_single_non_lp_holder_pct
+            and not is_established_high_cap
+        ):
             flags.append(
                 RiskFlag(
                     code="SINGLE_WHALE_DOMINANCE",
@@ -454,7 +492,15 @@ class ForensicsEngine:
                 hard_blocks.append("SINGLE_WHALE_DOMINANCE")
             score -= 15
 
-        if "token_info" not in missing_set and token_info.holder_count < policy.min_holder_count:
+        # Wrapped SOL / mega-pool native assets can report low ephemeral SPL holder counts on indexers
+        ignore_native_holder_artifact = is_wrapped_sol or (
+            liq >= 10_000_000.0 and token_info.gt_score >= 70.0
+        )
+        if (
+            "token_info" not in missing_set
+            and not ignore_native_holder_artifact
+            and token_info.holder_count < policy.min_holder_count
+        ):
             flags.append(
                 RiskFlag(
                     code="THIN_HOLDER_BASE",

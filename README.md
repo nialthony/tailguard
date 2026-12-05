@@ -154,7 +154,7 @@ TailGuard uses 12 verified CoinGecko Analyst+ endpoints plus live Code-Mode MCP 
 
 Internal security review notes, remediations (`TG-01` through `TG-05`), and Solana Devnet Anchor simulation logs are documented in [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (this is an internal engineering log, not a third-party audit certification).
 
-TailGuard ships with **29 automated backend tests** verified on every push by [GitHub Actions CI](.github/workflows/ci.yml):
+TailGuard ships with **32 automated backend tests** verified on every push by [GitHub Actions CI](.github/workflows/ci.yml):
 
 - **`test_forensics_engine.py`** (12 tests): LP exclusion from non-LP top-10 concentration, mint/freeze/honeypot hard blocks, CoinGecko `"no"`/`"unknown"` authority parsing, mega-liquid outflow scaling, missing CoinGecko feeds (`DATA_UNAVAILABLE`), stale receipt enforcement (`STALE_MARKET_DATA`), zero/non-finite liquidity handling, anomalous trades, 1m volatility flags, and kill-switch override.
 - **`test_grounding_and_redteam.py`** (9 tests): grounded claim pass, hallucinated liquidity detection, verdict-tampering override, prompt-injection detection, `REQUIRE_CONFIRMATION` on `CAUTION` verdicts, invalid/non-finite trade amount rejection, per-trade and daily spend caps, slippage limits, defensive hedge exception, honest deterministic fallback when Gemini is unavailable, and all 3 simulated red-team scenarios.
@@ -217,7 +217,7 @@ uv sync --extra dev
 # Verify all 12 CoinGecko Analyst endpoints + Remote MCP live
 uv run python scripts/probe_coingecko.py
 
-# Run all 29 forensic, grounding, adversarial, and Solana tests
+# Run all 32 forensic, grounding, adversarial, and Solana tests
 uv run pytest -v
 
 # Start FastAPI server (http://localhost:8000)

@@ -44,6 +44,6 @@ Simulated directly against live Devnet program [`9EazfSmrTX5UbMmMnVs5pyqPD6fLniV
 
 ## 3. Automated Test Suite Status
 
-- **Backend Security & Forensics (`uv run pytest -v`):** **29/29 PASSED** (covering all 5 findings above, missing/stale CoinGecko data, authority flag parsing, non-finite values, zero-cost insider dumps, grounding overrides, prompt injection, `REQUIRE_CONFIRMATION` on caution verdicts, Jupiter upstream failure handling, Anchor tx serialization, x402 replay/staleness/recipient checks, and path traversal protection).
+- **Backend Security & Forensics (`uv run pytest -v`):** **32/32 PASSED** (covering all 5 findings above, high-cap CEX/DAO custody vs long-tail whale differentiation, quote-side spoofed-pool hijack resistance, missing/stale CoinGecko data, authority flag parsing, non-finite values, zero-cost insider dumps, grounding overrides, prompt injection, `REQUIRE_CONFIRMATION` on caution verdicts, Jupiter upstream failure handling, Anchor tx serialization, x402 replay/staleness/recipient checks, and path traversal protection).
 - **Frontend Production Build (`npm run build` & `tsc --noEmit`):** **PASS** (0 TypeScript errors; ESLint is not separately configured in `web/`; zero `demo_x402` or fake wallet fallbacks).
 

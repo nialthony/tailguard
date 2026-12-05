@@ -285,3 +285,72 @@ async def test_telegram_bot_help_and_killswitch_commands() -> None:
     sim = scout.run_adversarial_simulation("zero_cost_insider_trap")
     assert sim.policy_decision.enforced_verdict == Verdict.BLOCK
     assert format_report_telegram is not None
+
+
+@pytest.mark.asyncio
+async def test_inspect_token_address_prefers_base_pool_over_spoofed_quote_scam_pool() -> None:
+    from app.agent.scout import TailGuardScout
+    from app.coingecko.schemas import RawDataReceipt
+    from datetime import datetime, timezone
+
+    scout = TailGuardScout()
+    wsol = "So11111111111111111111111111111111111111112"
+    fake_scam = "8rhHmv27C59quUYMtB5W5spf4Megawo5XHxVwqgZxw8Z"
+    rcpt = RawDataReceipt(
+        endpoint="/test",
+        fetched_at=datetime.now(timezone.utc),
+        sha256_prefix="abcd1234",
+        status_code=200,
+        latency_ms=10,
+    )
+
+    async def _mock_pools(_addr: str, page: int = 1):
+        return [
+            PoolSnapshot(
+                pool_address="SpoofedPool",
+                name="FAKE / SOL",
+                dex="raydium",
+                base_token_address=fake_scam,
+                quote_token_address=wsol,
+                reserve_usd=1_800_000_000.0,
+                volume_h24_usd=100.0,
+            ),
+            PoolSnapshot(
+                pool_address="RealSolUsdcPool",
+                name="SOL / USDC",
+                dex="orca",
+                base_token_address=wsol,
+                quote_token_address="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                reserve_usd=45_000_000.0,
+                volume_h24_usd=120_000_000.0,
+            ),
+        ], rcpt
+
+    async def _mock_info(addr: str):
+        assert addr == wsol, f"Expected WSOL mint, got {addr}"
+        return TokenInfoSnapshot(
+            address=wsol,
+            symbol="SOL",
+            name="Solana",
+            gt_score=89.6,
+            holder_count=10,
+            mint_authority="no",
+            freeze_authority="no",
+        ), rcpt
+
+    async def _empty_list(*_a, **_kw):
+        return [], rcpt
+
+    scout.cg.get_token_pools = _mock_pools  # type: ignore[method-assign]
+    scout.cg.get_token_info = _mock_info  # type: ignore[method-assign]
+    scout.cg.get_top_holders = _empty_list  # type: ignore[method-assign]
+    scout.cg.get_holders_chart = _empty_list  # type: ignore[method-assign]
+    scout.cg.get_top_traders = _empty_list  # type: ignore[method-assign]
+    scout.cg.get_pool_trades = _empty_list  # type: ignore[method-assign]
+    scout.cg.get_pool_ohlcv = _empty_list  # type: ignore[method-assign]
+    scout.cg.get_rwa_markets = _empty_list  # type: ignore[method-assign]
+
+    report = await scout.inspect_token_address(wsol, use_llm=False)
+    assert report.dossier.token_address == wsol
+    assert report.dossier.pool_address == "RealSolUsdcPool"
+    assert report.dossier.verdict == Verdict.ALLOW

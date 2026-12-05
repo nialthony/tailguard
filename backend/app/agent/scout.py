@@ -98,13 +98,14 @@ class TailGuardScout:
         self,
         pool: PoolSnapshot,
         *,
+        token_address_override: str | None = None,
         user_prompt: str = "",
         trade_amount_usd: float = 100.0,
         slippage_bps: int = 100,
         use_llm: bool = True,
         rwas_cache: list[RWAAssetSnapshot] | None = None,
     ) -> ScoutReport:
-        token_addr = pool.base_token_address
+        token_addr = token_address_override or pool.base_token_address
         receipts: list[RawDataReceipt] = []
         missing_sources: list[str] = []
 
@@ -219,10 +220,15 @@ class TailGuardScout:
         pools, _ = await self.cg.get_token_pools(token_address, page=1)
         if not pools:
             raise ValueError(f"No Solana DEX pools found on CoinGecko for token {token_address}")
-        # Choose most liquid pool
-        best_pool = max(pools, key=lambda p: p.reserve_usd)
+        # Prefer pools where the requested token IS the base token (prevents quote-side scam pools
+        # like FAKE/SOL with spoofed reserve from hijacking a SOL audit).
+        base_matches = [p for p in pools if p.base_token_address == token_address]
+        candidates = base_matches or pools
+        # Rank by real 24h volume first (with liquidity tie-breaker) to resist spoofed-reserve pools
+        best_pool = max(candidates, key=lambda p: (p.volume_h24_usd, p.reserve_usd))
         return await self.inspect_pool(
             best_pool,
+            token_address_override=token_address,
             user_prompt=user_prompt,
             trade_amount_usd=trade_amount_usd,
             slippage_bps=slippage_bps,

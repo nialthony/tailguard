@@ -383,3 +383,73 @@ def test_zero_and_non_finite_liquidity_and_unknown_authority_handled_safely() ->
     assert any(f.code == "AUTHORITY_STATUS_UNKNOWN" for f in d_unk.flags)
 
 
+def test_high_cap_cex_custody_not_hard_blocked_while_long_tail_whale_still_blocked() -> None:
+    engine = ForensicsEngine()
+
+    # High-cap established token ($1B FDV, $1.3M liq, 100k holders, revoked authorities)
+    # with 55% top-10 (CEX/DAO custody) -> ALLOW with informational note, NOT blocked
+    high_cap_holders = [
+        TokenHolder(rank=1, address="DaoVault", label=None, percentage=30.0),
+        TokenHolder(rank=2, address="BinanceHot", label=None, percentage=25.0),
+    ]
+    d_high = engine.evaluate(
+        pool=_clean_pool().model_copy(update={"fdv_usd": 1_000_000_000.0, "reserve_usd": 1_300_000.0}),
+        token_info=_clean_info().model_copy(
+            update={"holder_count": 100_000, "gt_score": 85.0, "mint_authority": "no", "freeze_authority": "no"}
+        ),
+        top_holders=high_cap_holders,
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert d_high.verdict == Verdict.ALLOW
+    assert d_high.hard_block_reasons == []
+    assert any(f.code == "HIGH_CAP_CUSTODY_CONCENTRATION" for f in d_high.flags)
+
+    # Low-cap long-tail token ($2M FDV, $80k liq, 400 holders) with SAME 55% top-10 -> HARD BLOCK
+    d_tail = engine.evaluate(
+        pool=_clean_pool().model_copy(update={"fdv_usd": 2_000_000.0, "reserve_usd": 80_000.0}),
+        token_info=_clean_info().model_copy(
+            update={"holder_count": 400, "gt_score": 45.0, "mint_authority": "no", "freeze_authority": "no"}
+        ),
+        top_holders=high_cap_holders,
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert d_tail.verdict == Verdict.BLOCK
+    assert "WHALE_CONCENTRATION" in d_tail.hard_block_reasons
+    assert "SINGLE_WHALE_DOMINANCE" in d_tail.hard_block_reasons
+
+
+def test_wrapped_sol_ephemeral_holder_count_does_not_false_block() -> None:
+    engine = ForensicsEngine()
+    wsol_mint = "So11111111111111111111111111111111111111112"
+    d_sol = engine.evaluate(
+        pool=_clean_pool().model_copy(
+            update={
+                "base_token_address": wsol_mint,
+                "name": "SOL / USDC",
+                "reserve_usd": 1_800_000_000.0,
+                "fdv_usd": 80_000_000_000.0,
+            }
+        ),
+        token_info=_clean_info().model_copy(
+            update={
+                "address": wsol_mint,
+                "symbol": "SOL",
+                "holder_count": 10,
+                "gt_score": 89.6,
+                "mint_authority": "no",
+                "freeze_authority": "no",
+            }
+        ),
+        top_holders=[TokenHolder(rank=1, address="LP1", label="LP", percentage=30.0)],
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert d_sol.verdict == Verdict.ALLOW
+    assert "THIN_HOLDER_BASE" not in d_sol.hard_block_reasons
+
+
