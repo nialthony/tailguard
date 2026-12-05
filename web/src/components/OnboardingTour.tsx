@@ -30,7 +30,7 @@ export const TOUR_STEPS: TourStep[] = [
     target: "preflight",
     title: "Deterministic findings and policy enforcement",
     body: "Every pool is checked for liquidity, mint and freeze authorities, non-LP top-10 concentration, data freshness, and zero-cost insider dumps. Blocked tokens stop Jupiter quoting before routing. Passing checks does not guarantee a token is risk-free.",
-    tip: "Compare SOL (passes checks) against a trending meme pool (blocked by findings), or test slippage above 5%.",
+    tip: "Compare an established Solana token (SOL, JUP, BONK) against a trending long-tail pool, or test slippage above 5%.",
   },
   {
     id: "forensics",

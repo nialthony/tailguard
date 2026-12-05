@@ -45,7 +45,7 @@ Most crypto trading agents wrap a language model around a spot-price endpoint an
 
 Open [tailguard-web.vercel.app](https://tailguard-web.vercel.app) and follow this sequence on the **Swap & Guard** tab:
 
-1. **Select a live Solana token/pool:** Pick any live trending Solana long-tail pool from the quick switcher or token picker, or click **`SOL (baseline)`** to compare a token that passes configured checks against a flagged pool.
+1. **Select a live Solana token/pool:** Pick any live trending Solana long-tail pool from the quick switcher or token picker, or click **`SOL (baseline)`** (or paste any Solana mint) to inspect live CoinGecko findings. Because data is live and default policy rules are strict (e.g. `35%` non-LP top-10 cap, `100` minimum reported holders), even major tokens can be flagged when CEX/DAO vaults or wrapped-SOL indexer counts trip a threshold.
 2. **Set trade size and slippage:** Enter a USDC amount (e.g., `$100`) and choose a max slippage (`0.5%`, `1.0%`, `3.0%`, or `6.0%` to verify PolicyGate's `5.0%` slippage cap).
 3. **Inspect CoinGecko data & per-factor findings:** Review the deterministic findings list (severity, observed value vs threshold, hard-block reason), click **`verify`** on the CoinGecko receipts counter to inspect exact endpoints, UTC timestamps, and SHA-256 prefixes, and note that missing or stale feeds are explicitly flagged rather than treated as passed.
 4. **Run AI explanation + Grounding Audit:** Click **`Run Gemini 3.5 audit`** (or open **`Custom prompt`** to test prompt injection). The panel distinguishes live Gemini 3.5 output from deterministic-only scans or fallback summaries and reports whether every numeric claim and verdict matched CoinGecko facts.
