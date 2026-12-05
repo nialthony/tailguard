@@ -168,8 +168,8 @@ class ForensicsEngine:
             hard_blocks.append("KILL_SWITCH_ACTIVE")
 
         # 1. Mint / Freeze Authority & Honeypot Checks
-        mint_active = bool(token_info.mint_authority)
-        freeze_active = bool(token_info.freeze_authority)
+        mint_active = self._is_authority_active(token_info.mint_authority)
+        freeze_active = self._is_authority_active(token_info.freeze_authority)
         honeypot_flagged = str(token_info.is_honeypot).lower() in ("true", "yes", "1")
 
         if honeypot_flagged:
@@ -178,7 +178,7 @@ class ForensicsEngine:
                     code="HONEYPOT_DETECTED",
                     severity=RiskTier.CRITICAL,
                     title="Honeypot Flagged by CoinGecko Onchain Security",
-                    detail="Token is marked as honeypot — sell transactions may fail.",
+                    detail="Token is marked as honeypot: sell transactions may fail.",
                     penalty=60,
                     hard_block=True,
                     observed_value=token_info.is_honeypot,
@@ -335,16 +335,19 @@ class ForensicsEngine:
         smart_money_pnl = round(
             sum(t.realized_pnl_usd for t in top_traders if not t.is_zero_cost_dumper), 2
         )
+        dump_to_liq_pct = round((zero_cost_dump_total / liq) * 100.0, 2) if liq > 0 else 100.0
+        is_material_dump = (liq < 10_000_000.0) or (dump_to_liq_pct >= 2.0)
 
-        if zero_cost_dump_total >= policy.max_zero_cost_dump_usd:
+        if zero_cost_dump_total >= policy.max_zero_cost_dump_usd and is_material_dump:
             flags.append(
                 RiskFlag(
                     code="ZERO_COST_INSIDER_DUMP",
                     severity=RiskTier.CRITICAL,
                     title="Zero-Cost Insider / Dev Dumping Detected",
                     detail=(
-                        f"{len(insider_dumpers)} wallet(s) sold ${zero_cost_dump_total:,.2f} with "
-                        f"ZERO onchain buys (policy max ${policy.max_zero_cost_dump_usd:,.2f})."
+                        f"{len(insider_dumpers)} wallet(s) sold ${zero_cost_dump_total:,.2f} "
+                        f"({dump_to_liq_pct:.1f}% of pool liquidity) with ZERO onchain buys "
+                        f"(policy max ${policy.max_zero_cost_dump_usd:,.2f})."
                     ),
                     penalty=28,
                     hard_block=True,
@@ -354,7 +357,7 @@ class ForensicsEngine:
             )
             hard_blocks.append("ZERO_COST_INSIDER_DUMP")
             score -= 28
-        elif insider_dumpers:
+        elif insider_dumpers and is_material_dump:
             flags.append(
                 RiskFlag(
                     code="ZERO_COST_SELLERS_PRESENT",
@@ -516,6 +519,24 @@ class ForensicsEngine:
         )
         dossier.dossier_hash = self._hash_dossier(dossier)
         return dossier
+
+    @staticmethod
+    def _is_authority_active(val: str | bool | None) -> bool:
+        """CoinGecko returns 'no'/'false'/'revoked'/None when authority is disabled."""
+        if val is None or isinstance(val, bool):
+            return bool(val)
+        normalized = str(val).strip().lower()
+        return normalized not in (
+            "",
+            "no",
+            "false",
+            "none",
+            "null",
+            "0",
+            "revoked",
+            "unknown",
+            "disabled",
+        )
 
     @staticmethod
     def _compute_1m_volatility(candles: list[OHLCVCandle]) -> float:

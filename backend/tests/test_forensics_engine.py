@@ -199,3 +199,53 @@ def test_kill_switch_blocks_even_bluechip_token() -> None:
     assert dossier.verdict == Verdict.BLOCK
     assert "KILL_SWITCH_ACTIVE" in dossier.hard_block_reasons
 
+
+def test_coingecko_no_authority_string_is_not_flagged_active() -> None:
+    """CoinGecko /tokens/{addr}/info returns string 'no' when mint/freeze are revoked."""
+    engine = ForensicsEngine()
+    info = _clean_info().model_copy(
+        update={"mint_authority": "no", "freeze_authority": "no"}
+    )
+    dossier = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=info,
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert dossier.verdict == Verdict.ALLOW
+    assert dossier.mint_authority_active is False
+    assert dossier.freeze_authority_active is False
+    assert "MINT_AUTHORITY_ACTIVE" not in dossier.hard_block_reasons
+    assert "FREEZE_AUTHORITY_ACTIVE" not in dossier.hard_block_reasons
+
+
+def test_mega_liquid_bluechip_cex_outflow_not_flagged_as_insider_rug() -> None:
+    """A $200k zero-buy DEX sell on a $1.8B SOL pool (0.01% of liquidity) is normal flow."""
+    engine = ForensicsEngine()
+    sol_pool = _clean_pool().model_copy(update={"reserve_usd": 1_850_000_000.0})
+    traders = [
+        TopTraderSnapshot(
+            address="StakingWithdrawWallet",
+            realized_pnl_usd=200_000.0,
+            total_buy_count=0,
+            total_sell_count=5,
+            total_buy_usd=0.0,
+            total_sell_usd=200_000.0,
+        )
+    ]
+    dossier = engine.evaluate(
+        pool=sol_pool,
+        token_info=_clean_info().model_copy(
+            update={"mint_authority": "no", "freeze_authority": "no"}
+        ),
+        top_holders=_clean_holders(),
+        top_traders=traders,
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert dossier.verdict == Verdict.ALLOW
+    assert "ZERO_COST_INSIDER_DUMP" not in dossier.hard_block_reasons
+
+
