@@ -32,7 +32,7 @@ export function McpConsoleCard() {
   })();
 
   return (
-    <section className="rounded-3xl border border-[#202738] bg-[#121620] p-6">
+    <section className="min-w-0 overflow-hidden rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-white">
@@ -112,7 +112,7 @@ export function McpConsoleCard() {
             <span>Tool called: {response.tool}</span>
             <span className="text-[#8E98AD]">{response.intent || response.query}</span>
           </div>
-          <pre className="max-h-72 overflow-auto rounded-xl border border-[#202738] bg-[#08090D] p-3.5 font-data text-[11px] leading-relaxed text-[#CBD5E1]">
+          <pre className="max-h-72 max-w-full overflow-x-auto overflow-y-auto rounded-xl border border-[#202738] bg-[#08090D] p-3.5 font-data text-[11px] leading-relaxed text-[#CBD5E1]">
             {renderedOutput}
           </pre>
         </div>

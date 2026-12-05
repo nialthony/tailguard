@@ -18,6 +18,7 @@ import { RedTeamTab } from "@/components/RedTeamTab";
 import { RwaWalletTab } from "@/components/RwaWalletTab";
 import { TokenAvatar } from "@/components/TokenAvatar";
 import { TokenPickerModal } from "@/components/TokenPickerModal";
+import { WalletConnectModal } from "@/components/WalletConnectModal";
 import { WalletMenu } from "@/components/WalletMenu";
 import { X402PolicyTab } from "@/components/X402PolicyTab";
 import {
@@ -104,6 +105,7 @@ export default function TailGuardApp() {
   const [walletAddr, setWalletAddr] = useState("");
   const [walletName, setWalletName] = useState("");
   const [walletMenuOpen, setWalletMenuOpen] = useState(false);
+  const [walletConnectOpen, setWalletConnectOpen] = useState(false);
   const [solBalance, setSolBalance] = useState<number | null>(null);
   const [swapResult, setSwapResult] = useState<GuardedSwapResult | null>(null);
   const [blinkCard, setBlinkCard] = useState<BlinkCard | null>(null);
@@ -230,24 +232,13 @@ export default function TailGuardApp() {
     return null;
   }
 
-  const connectWallet = async () => {
+  const connectWallet = () => {
     if (walletAddr) {
       setWalletMenuOpen((prev) => !prev);
       return;
     }
     setErrorMsg(null);
-    try {
-      const conn = await connectSolanaWallet();
-      setWalletAddr(conn.address);
-      setWalletName(conn.walletName);
-      await syncWalletBalance(conn.address);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : "No Solana wallet extension found. Install Phantom, Solflare, or Backpack on Devnet."
-      );
-    }
+    setWalletConnectOpen(true);
   };
 
   const handleDisconnectWallet = async () => {
@@ -504,8 +495,8 @@ export default function TailGuardApp() {
       </header>
 
       {/* Main Content (extra bottom padding on mobile for fixed bottom tab bar) */}
-      <main id="top" className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-6 sm:px-6 md:py-8">
-        <div ref={mainStageRef}>
+      <main id="top" className="mx-auto w-full max-w-7xl min-w-0 flex-1 px-3 pb-24 pt-5 sm:px-6 md:py-8">
+        <div ref={mainStageRef} className="min-w-0">
         {healthError && (
           <div
             role="alert"
@@ -543,11 +534,11 @@ export default function TailGuardApp() {
         )}
 
         {tab === "swap" && (
-          <div className="mx-auto grid max-w-6xl items-start gap-8 lg:grid-cols-12">
+          <div className="mx-auto grid w-full max-w-6xl min-w-0 items-start gap-6 sm:gap-8 lg:grid-cols-12">
             {/* FOCAL POINT: Centered Jupiter/Uniswap-style Guarded Swap Module */}
             <section
               aria-label="Guarded Solana swap module"
-              className="lg:col-span-5 lg:col-start-1"
+              className="min-w-0 lg:col-span-5 lg:col-start-1"
             >
               <div
                 className={`rounded-3xl border bg-[#121620] p-4 shadow-[0_24px_60px_-24px_rgba(0,0,0,0.75)] sm:p-5 ${
@@ -863,7 +854,7 @@ export default function TailGuardApp() {
             <section
               ref={forensicsStageRef}
               aria-label="Forensic dossier and Solana verification"
-              className="space-y-4 lg:col-span-7"
+              className="min-w-0 space-y-4 lg:col-span-7"
             >
               {!selected || !d ? (
                 <div className="rounded-3xl border border-[#202738] bg-[#121620] p-8 text-sm text-[#8E98AD]">
@@ -1268,6 +1259,16 @@ export default function TailGuardApp() {
         onStepChange={setTourStep}
         onClose={closeTour}
         onSwitchTab={setTab}
+      />
+
+      <WalletConnectModal
+        open={walletConnectOpen}
+        onClose={() => setWalletConnectOpen(false)}
+        onConnected={({ address, walletName: name }) => {
+          setWalletAddr(address);
+          setWalletName(name);
+          syncWalletBalance(address);
+        }}
       />
     </div>
   );

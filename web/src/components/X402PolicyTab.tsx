@@ -226,9 +226,9 @@ export function X402PolicyTab({ connectedWallet = "", onWalletConnected }: X402P
   };
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-12">
+    <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-6 lg:grid-cols-12">
       {/* Left: Real Onchain x402 Solana Devnet Micropayments */}
-      <section className="rounded-3xl border border-[#202738] bg-[#121620] p-6 lg:col-span-7">
+      <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6 lg:col-span-7">
         <h1 className="text-xl font-semibold tracking-tight text-white">
           Real onchain x402 Solana Devnet commerce
         </h1>
@@ -341,7 +341,7 @@ export function X402PolicyTab({ connectedWallet = "", onWalletConnected }: X402P
                 Header: {x402Log.header}
               </div>
             )}
-            <pre className="max-h-72 overflow-auto rounded-xl border border-[#202738] bg-[#08090D] p-3.5 font-data text-[11px] leading-relaxed text-[#CBD5E1]">
+            <pre className="max-h-72 max-w-full overflow-x-auto overflow-y-auto rounded-xl border border-[#202738] bg-[#08090D] p-3.5 font-data text-[11px] leading-relaxed text-[#CBD5E1]">
               {JSON.stringify(x402Log.body, null, 2)}
             </pre>
           </div>
@@ -353,8 +353,8 @@ export function X402PolicyTab({ connectedWallet = "", onWalletConnected }: X402P
       </section>
 
       {/* Right: Hard PolicyThresholds + Live Anchor Devnet PDA */}
-      <div className="space-y-6 lg:col-span-5">
-        <section className="rounded-3xl border border-[#202738] bg-[#121620] p-6">
+      <div className="min-w-0 space-y-6 lg:col-span-5">
+        <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
           <h2 className="text-base font-semibold text-white">PolicyGate thresholds</h2>
           <p className="mt-1 text-xs text-[#8E98AD]">
             Enforced with hard safety floors offchain and synchronized to your Solana Devnet PolicyConfig PDA when owned by your connected wallet.
@@ -418,7 +418,7 @@ export function X402PolicyTab({ connectedWallet = "", onWalletConnected }: X402P
           </div>
         </section>
 
-        <section className="rounded-3xl border border-[#202738] bg-[#121620] p-6">
+        <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
           <h2 className="text-base font-semibold text-white">Live Solana Devnet Anchor PDA</h2>
           <p className="mt-1 text-xs text-[#8E98AD]">
             Reads live onchain PolicyConfig PDA state directly from Solana Devnet program 9EazfS...56vwM.

@@ -80,15 +80,15 @@ export function RwaWalletTab({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8">
-      {/* Section 1: Uniswap/Jupiter Explore-style Solana Long-Tail Discovery Table */}
-      <section className="rounded-3xl border border-[#202738] bg-[#121620] p-6">
+    <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6 sm:space-y-8">
+      {/* Section 1: Solana Long-Tail Discovery (Mobile cards + Desktop table) */}
+      <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-white">
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight text-white sm:text-xl">
               Solana long-tail pools
             </h1>
-            <p className="mt-1 text-sm text-[#8E98AD]">
+            <p className="mt-1 text-xs text-[#8E98AD] sm:text-sm">
               Live CoinGecko trending and newly created DEX pools audited for holder concentration, authorities, and zero-cost insider dumps.
             </p>
           </div>
@@ -96,14 +96,91 @@ export function RwaWalletTab({
             type="button"
             onClick={onRefreshFeed}
             disabled={loadingFeed}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#202738] bg-[#0C0F17] px-4 py-2 text-xs font-semibold text-white transition hover:border-[#2E374E] hover:bg-[#191F2E] disabled:opacity-50"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-[#202738] bg-[#0C0F17] px-4 py-2 text-xs font-semibold text-white transition hover:border-[#2E374E] hover:bg-[#191F2E] disabled:opacity-50"
           >
             <RefreshIcon className={`h-3.5 w-3.5 ${loadingFeed ? "animate-spin" : ""}`} />
-            {loadingFeed ? "Scanning CoinGecko..." : "Rescan pools"}
+            {loadingFeed ? "Scanning..." : "Rescan pools"}
           </button>
         </div>
 
-        <div className="mt-5 overflow-x-auto">
+        {/* Mobile Stacked Cards (< md): zero horizontal clipping */}
+        <div className="mt-4 space-y-3 md:hidden">
+          {feed.map((item) => {
+            const d = item.dossier;
+            return (
+              <div
+                key={d.pool_address}
+                className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-3.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <TokenAvatar src={d.image_url} symbol={d.symbol} size={30} />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-white">{d.symbol}</div>
+                      <div className="truncate font-data text-[11px] text-[#8E98AD]">
+                        {d.pair_name} · {d.dex}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-lg border px-2 py-0.5 font-data text-[11px] font-semibold ${VERDICT_STYLE[d.verdict]}`}
+                  >
+                    {d.verdict} {d.safety_score}
+                  </span>
+                </div>
+
+                <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-[#202738] pt-2.5 font-data text-xs">
+                  <div>
+                    <dt className="text-[10px] text-[#8E98AD]">Price</dt>
+                    <dd className="text-[#CBD5E1]">{fmtUsd(d.metrics.price_usd)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] text-[#8E98AD]">Liquidity</dt>
+                    <dd className="font-semibold text-white">
+                      {fmtUsd(d.metrics.liquidity_usd, true)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] text-[#8E98AD]">Non-LP Top 10</dt>
+                    <dd className="text-[#CBD5E1]">{d.metrics.non_lp_top_10_pct.toFixed(1)}%</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] text-[#8E98AD]">Zero-cost dumps</dt>
+                    <dd
+                      className={
+                        d.metrics.zero_cost_dump_total_usd > 0
+                          ? "text-[#FDA4AF]"
+                          : "text-[#14F195]"
+                      }
+                    >
+                      {d.metrics.zero_cost_dump_total_usd > 0
+                        ? `${fmtUsd(d.metrics.zero_cost_dump_total_usd, true)} (${d.metrics.zero_cost_dumper_count})`
+                        : "$0"}
+                    </dd>
+                  </div>
+                </dl>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectForSwap(item)}
+                  className="mt-3 min-h-[40px] w-full rounded-xl border border-[#2E374E] bg-[#121620] px-3 py-2 text-xs font-semibold text-white transition hover:border-[#14F195] hover:text-[#14F195]"
+                >
+                  Open in Swap
+                </button>
+              </div>
+            );
+          })}
+          {feed.length === 0 && (
+            <div className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-6 text-center text-xs text-[#8E98AD]">
+              {loadingFeed
+                ? "Fetching live Solana pools and running CoinGecko forensics..."
+                : "No pools loaded yet. Tap Rescan pools to query CoinGecko."}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table (>= md) */}
+        <div className="mt-5 hidden overflow-x-auto md:block">
           <table className="w-full min-w-[680px] text-left text-sm">
             <thead>
               <tr className="border-b border-[#202738] text-xs font-medium text-[#8E98AD]">
@@ -174,7 +251,7 @@ export function RwaWalletTab({
                   <td colSpan={7} className="py-8 text-center text-sm text-[#8E98AD]">
                     {loadingFeed
                       ? "Fetching live Solana pools and running CoinGecko forensics..."
-                      : "No pools loaded yet. Start the backend on port 8000 and click Rescan pools."}
+                      : "No pools loaded yet. Click Rescan pools to query CoinGecko."}
                   </td>
                 </tr>
               )}
@@ -183,11 +260,11 @@ export function RwaWalletTab({
         </div>
       </section>
 
-      {/* Section 2: Tokenized RWA Safe-Havens + Wallet PnL */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section className="rounded-3xl border border-[#202738] bg-[#121620] p-6 lg:col-span-7">
+      {/* Section 2: Tokenized RWA Safe-Havens + Wallet PnL (min-w-0 prevents grid clipping!) */}
+      <div className="grid min-w-0 gap-6 lg:grid-cols-12">
+        <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-base font-semibold text-white">
                 Tokenized RWA safe-haven benchmarks
               </h2>
@@ -199,7 +276,7 @@ export function RwaWalletTab({
               type="button"
               onClick={loadRwas}
               disabled={loadingRwa}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-1.5 text-xs font-medium text-[#CBD5E1] hover:border-[#2E374E] hover:text-white"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-1.5 text-xs font-medium text-[#CBD5E1] hover:border-[#2E374E] hover:text-white"
             >
               <RefreshIcon className={`h-3.5 w-3.5 ${loadingRwa ? "animate-spin" : ""}`} />
               Refresh
@@ -212,8 +289,62 @@ export function RwaWalletTab({
             </div>
           )}
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          {/* Mobile RWA Cards (< sm): zero horizontal clipping */}
+          <div className="mt-4 space-y-2.5 sm:hidden">
+            {rwas.map((row) => (
+              <div
+                key={row.id}
+                className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <TokenAvatar src={row.image_url} symbol={row.symbol} size={26} />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-white">{row.name}</div>
+                      <div className="truncate font-data text-[11px] text-[#8E98AD]">
+                        {row.symbol} · {row.asset_type}
+                        {row.solana_mint ? " · Solana route" : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-lg border border-[#14F195]/30 bg-[#0F2A21] px-2 py-0.5 font-data text-xs font-semibold text-[#14F195]">
+                    {row.stability_score}/100
+                  </span>
+                </div>
+
+                <dl className="mt-2.5 grid grid-cols-3 gap-2 border-t border-[#202738] pt-2.5 font-data text-xs">
+                  <div>
+                    <dt className="text-[10px] text-[#8E98AD]">Price</dt>
+                    <dd className="text-white">{fmtUsd(row.current_price_usd)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] text-[#8E98AD]">24h</dt>
+                    <dd
+                      className={
+                        row.price_change_24h_pct >= 0 ? "text-[#14F195]" : "text-[#FDA4AF]"
+                      }
+                    >
+                      {row.price_change_24h_pct >= 0 ? "+" : ""}
+                      {row.price_change_24h_pct.toFixed(2)}%
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-[10px] text-[#8E98AD]">Volume</dt>
+                    <dd className="text-[#CBD5E1]">{fmtUsd(row.volume_24h_usd, true)}</dd>
+                  </div>
+                </dl>
+              </div>
+            ))}
+            {rwas.length === 0 && !rwaError && (
+              <div className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-5 text-center text-xs text-[#8E98AD]">
+                {loadingRwa ? "Loading CoinGecko RWA markets..." : "No RWA records returned."}
+              </div>
+            )}
+          </div>
+
+          {/* Tablet/Desktop RWA Table (>= sm, scrollable container with min-w-0 parent) */}
+          <div className="mt-4 hidden overflow-x-auto sm:block">
+            <table className="w-full min-w-[520px] text-left text-xs">
               <thead>
                 <tr className="border-b border-[#202738] text-[#8E98AD]">
                   <th className="py-2.5 pr-3">Asset</th>
@@ -272,7 +403,7 @@ export function RwaWalletTab({
 
           {rwaReceipt && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0C0F17] px-3 py-2 font-data text-[11px] text-[#8E98AD]">
-              <span>Source: {rwaReceipt.endpoint}</span>
+              <span className="truncate">Source: {rwaReceipt.endpoint}</span>
               <span>
                 sha256:{rwaReceipt.sha256_prefix} · {rwaReceipt.latency_ms}ms
               </span>
@@ -280,7 +411,7 @@ export function RwaWalletTab({
           )}
         </section>
 
-        <section className="rounded-3xl border border-[#202738] bg-[#121620] p-6 lg:col-span-5">
+        <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6 lg:col-span-5">
           <h2 className="text-base font-semibold text-white">Solana wallet PnL audit</h2>
           <p className="mt-1 text-xs text-[#8E98AD]">
             Verify realized and unrealized long-tail performance via CoinGecko Analyst /onchain/wallets/&#123;addr&#125;/pnl.
@@ -296,13 +427,13 @@ export function RwaWalletTab({
             <label htmlFor="wallet-pnl-input" className="block text-xs font-medium text-[#CBD5E1]">
               Solana wallet address
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 id="wallet-pnl-input"
                 value={walletInput}
                 onChange={(e) => setWalletInput(e.target.value)}
                 placeholder="Paste a Solana wallet address"
-                className="min-h-[44px] w-full rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-2 font-data text-xs text-white placeholder:text-[#8E98AD] focus:border-[#14F195]"
+                className="min-h-[44px] w-full min-w-0 rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-2 font-data text-xs text-white placeholder:text-[#8E98AD] focus:border-[#14F195]"
               />
               <button
                 type="submit"
@@ -320,7 +451,7 @@ export function RwaWalletTab({
               setWalletInput(SAMPLE_SOLANA_WALLET);
               lookupWallet(SAMPLE_SOLANA_WALLET);
             }}
-            className="mt-2.5 text-xs font-medium text-[#14F195] hover:underline"
+            className="mt-2.5 text-left text-xs font-medium text-[#14F195] hover:underline"
           >
             Load live top-trader whale ({shortAddr(SAMPLE_SOLANA_WALLET)})
           </button>
@@ -336,14 +467,14 @@ export function RwaWalletTab({
 
           {walletData ? (
             <div className="mt-5 space-y-3">
-              <div className="rounded-xl bg-[#0C0F17] p-3 font-data text-xs text-[#CBD5E1] break-all">
+              <div className="break-all rounded-xl bg-[#0C0F17] p-3 font-data text-xs text-[#CBD5E1]">
                 {walletData.wallet.wallet_address}
               </div>
               <dl className="grid grid-cols-2 gap-3">
-                <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3.5">
+                <div className="min-w-0 rounded-xl border border-[#202738] bg-[#0C0F17] p-3.5">
                   <dt className="text-xs text-[#8E98AD]">Realized PnL</dt>
                   <dd
-                    className={`mt-1 font-data text-lg font-semibold ${
+                    className={`mt-1 truncate font-data text-base font-semibold sm:text-lg ${
                       walletData.wallet.solana_realized_pnl_usd >= 0
                         ? "text-[#14F195]"
                         : "text-[#FDA4AF]"
@@ -352,10 +483,10 @@ export function RwaWalletTab({
                     {fmtUsd(walletData.wallet.solana_realized_pnl_usd, true)}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3.5">
+                <div className="min-w-0 rounded-xl border border-[#202738] bg-[#0C0F17] p-3.5">
                   <dt className="text-xs text-[#8E98AD]">Unrealized PnL</dt>
                   <dd
-                    className={`mt-1 font-data text-lg font-semibold ${
+                    className={`mt-1 truncate font-data text-base font-semibold sm:text-lg ${
                       walletData.wallet.solana_unrealized_pnl_usd >= 0
                         ? "text-[#14F195]"
                         : "text-[#FDA4AF]"
@@ -371,7 +502,7 @@ export function RwaWalletTab({
                   {walletData.wallet.solana_tokens.toLocaleString()}
                 </span>
               </div>
-              <div className="font-data text-[11px] text-[#8E98AD]">
+              <div className="break-all font-data text-[11px] text-[#8E98AD]">
                 Receipt sha256:{walletData.receipt.sha256_prefix} · {walletData.receipt.latency_ms}ms
               </div>
             </div>
@@ -382,6 +513,7 @@ export function RwaWalletTab({
           )}
         </section>
       </div>
+
       {/* Section 3: Live CoinGecko Remote MCP Execution Console */}
       <McpConsoleCard />
     </div>

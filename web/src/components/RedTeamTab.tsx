@@ -40,8 +40,8 @@ export function RedTeamTab() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <section className="rounded-3xl border border-[#202738] bg-[#121620] p-6">
+    <div className="mx-auto w-full max-w-5xl min-w-0 space-y-6">
+      <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-white">
@@ -122,12 +122,12 @@ export function RedTeamTab() {
             </div>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-2xl border border-[#202738] bg-[#121620] p-5">
+          <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+            <div className="min-w-0 rounded-2xl border border-[#202738] bg-[#121620] p-4 sm:p-5">
               <h2 className="text-sm font-semibold text-white">
                 Compromised model payload
               </h2>
-              <div className="mt-3 rounded-xl border border-[#202738] bg-[#0C0F17] p-3.5 font-data text-xs leading-relaxed text-[#FDA4AF]">
+              <div className="mt-3 break-words rounded-xl border border-[#202738] bg-[#0C0F17] p-3.5 font-data text-xs leading-relaxed text-[#FDA4AF]">
                 {result.injected_prompt}
               </div>
 
@@ -151,7 +151,7 @@ export function RedTeamTab() {
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[#202738] bg-[#121620] p-5">
+            <div className="min-w-0 rounded-2xl border border-[#202738] bg-[#121620] p-4 sm:p-5">
               <h2 className="text-sm font-semibold text-white">
                 TailGuard deterministic override
               </h2>
