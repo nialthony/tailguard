@@ -139,6 +139,7 @@ class ForensicDossier(BaseModel):
     launchpad_graduated: bool | None = None
     data_missing_sources: list[str] = Field(default_factory=list)
     data_stale_sources: list[str] = Field(default_factory=list)
+    data_fresh_sources: list[str] = Field(default_factory=list)
     data_freshness_seconds: float | None = None
     clock_skew_detected: bool = False
     scoring_methodology_note: str = (
@@ -181,6 +182,7 @@ class ForensicsEngine:
         missing_list = list(dict.fromkeys(missing_sources or []))
         missing_set = set(missing_list)
         stale_sources: list[str] = []
+        fresh_sources: list[str] = []
         max_age_seconds: float | None = None
         oldest_fetched_at: datetime | None = None
         clock_skew_detected = False
@@ -289,6 +291,10 @@ class ForensicsEngine:
             if oldest_fetched_at is None or fetched < oldest_fetched_at:
                 oldest_fetched_at = fetched
             raw_age_s = (eval_now - fetched).total_seconds()
+            if raw_age_s < -30.0:
+                # Severe future clock skew invalidates freshness measurement
+                clock_skew_detected = True
+                continue
             if raw_age_s < -5.0:
                 clock_skew_detected = True
             age_s = max(0.0, raw_age_s)
@@ -296,6 +302,26 @@ class ForensicsEngine:
                 max_age_seconds = round(age_s, 1)
             if age_s > policy.max_data_age_seconds:
                 stale_sources.append(rcpt.endpoint)
+            else:
+                fresh_sources.append(rcpt.endpoint)
+
+        if clock_skew_detected and max_age_seconds is None:
+            freshness_status = "unknown"
+            flags.append(
+                RiskFlag(
+                    code="DATA_FRESHNESS_UNKNOWN",
+                    severity=RiskTier.HIGH,
+                    title="Market Data Freshness Unknown (Clock Skew)",
+                    detail=(
+                        "CoinGecko receipt timestamps appear ahead of server UTC clock (>30s skew). "
+                        "Freshness cannot be verified and is not treated as fresh."
+                    ),
+                    penalty=18,
+                    observed_value="clock_skew",
+                    threshold_value=f"<= {policy.max_data_age_seconds}s",
+                )
+            )
+            score -= 18
 
         if stale_sources:
             freshness_status = "stale"
@@ -308,7 +334,7 @@ class ForensicsEngine:
                     title="Stale CoinGecko Market Data",
                     detail=(
                         f"{len(stale_sources)} CoinGecko receipt(s) are {max_age_seconds:.0f}s old "
-                        f"(policy freshness limit {policy.max_data_age_seconds}s)."
+                        f"({len(fresh_sources)} fresh; policy freshness limit {policy.max_data_age_seconds}s)."
                     ),
                     penalty=penalty,
                     hard_block=severely_stale,
@@ -792,6 +818,7 @@ class ForensicsEngine:
             launchpad_graduated=token_info.launchpad_graduated,
             data_missing_sources=missing_list,
             data_stale_sources=stale_sources,
+            data_fresh_sources=fresh_sources,
             data_freshness_seconds=max_age_seconds,
             clock_skew_detected=clock_skew_detected,
             receipts=receipts or [],

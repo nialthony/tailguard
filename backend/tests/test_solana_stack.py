@@ -486,13 +486,25 @@ def test_blinks_enforces_block_server_side_and_omits_raw_enum_codes() -> None:
     scout.inspect_token_address = _mock_inspect  # type: ignore[method-assign]
     try:
         client = TestClient(app)
-        # GET Blink card MUST omit buy buttons and MUST NOT leak raw enum strings
+        # OPTIONS preflight MUST include Solana Actions v2.1.3 CORS + Devnet-only CAIP-2 ID
+        r_opt = client.options(
+            f"/api/actions/tailguard/{SAMPLE_MINT}",
+            headers={"Origin": "https://dial.to", "Access-Control-Request-Method": "GET"},
+        )
+        assert r_opt.status_code == 200
+        assert r_opt.headers.get("X-Action-Version") == "2.1.3"
+        assert r_opt.headers.get("X-Blockchain-Ids") == "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+        assert r_opt.headers.get("Access-Control-Allow-Origin") == "*"
+
+        # GET Blink card MUST omit buy buttons, include type=transaction, and NOT leak raw enums
         r_get = client.get(f"/api/actions/tailguard/{SAMPLE_MINT}")
         assert r_get.status_code == 200
+        assert r_get.headers.get("X-Blockchain-Ids") == "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
         body = r_get.json()
         assert "ZERO_COST_INSIDER_DUMP" not in body["description"]
         assert "LOW_LIQUIDITY" not in body["description"]
-        assert all("Buy" not in a["label"] for a in body["links"]["actions"])
+        assert all("Buy" not in a["label"] and "Validate & Log" not in a["label"] for a in body["links"]["actions"])
+        assert all(a.get("type") == "transaction" for a in body["links"]["actions"])
 
         # Direct crafted POST ?mode=buy MUST return HTTP 403 (cannot bypass UI!)
         r_post = client.post(
@@ -500,5 +512,26 @@ def test_blinks_enforces_block_server_side_and_omits_raw_enum_codes() -> None:
             json={"account": SAMPLE_OWNER},
         )
         assert r_post.status_code == 403
+
+        # Stale dossier MUST also be rejected on POST ?mode=buy (cannot bypass freshness policy!)
+        stale_dossier = blocked_dossier.model_copy(
+            update={
+                "verdict": Verdict.ALLOW,
+                "hard_block_reasons": [],
+                "freshness_status": "stale",
+                "data_freshness_seconds": 500.0,
+            }
+        )
+        stale_report = fake_report.model_copy(update={"dossier": stale_dossier})
+
+        async def _mock_stale(*_args, **_kwargs):
+            return stale_report
+
+        scout.inspect_token_address = _mock_stale  # type: ignore[method-assign]
+        r_stale_post = client.post(
+            f"/api/actions/tailguard/{SAMPLE_MINT}?mode=buy&amount_usd=25&slippage_bps=100",
+            json={"account": SAMPLE_OWNER},
+        )
+        assert r_stale_post.status_code == 403
     finally:
         scout.inspect_token_address = orig_inspect  # type: ignore[method-assign]

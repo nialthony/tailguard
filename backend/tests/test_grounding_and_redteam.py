@@ -326,3 +326,28 @@ def test_policy_gate_enforces_slippage_boundary_and_blocks_stale_or_unknown_fres
     assert d_unk.approved is False
     assert any("FRESHNESS_UNKNOWN_BLOCK" in r for r in d_unk.reasons)
 
+
+def test_summaries_and_hedge_recommendations_never_overclaim_insider_or_executed_hedge() -> None:
+    from app.agent.reasoner import GeminiReasoner
+    from app.engine.rwa_hedge import RWAHedgeAnalyzer
+
+    dossier = _make_rug_dossier()
+    hedge = RWAHedgeAnalyzer().recommend_hedge(dossier, [])
+    assert hedge.status == "recommendation_only"
+    assert "recommendation only" in hedge.rationale.lower()
+    assert "keep 100% capital hedged" not in hedge.rationale.lower()
+    assert "recommended rotation" not in hedge.rationale.lower()
+
+    claim = GeminiReasoner._deterministic_fallback_claim(dossier, hedge)
+    assert "zero-cost insider" not in claim.summary.lower()
+    assert "sell-only top-trader flow" in claim.summary.lower()
+
+    auditor = GroundingAuditor()
+    audit = auditor.audit(
+        claim.model_copy(update={"claimed_liquidity_usd": 9_999_999.0}),
+        dossier,
+    )
+    assert audit.passed is False
+    assert "zero-cost insider" not in audit.corrected_summary.lower()
+    assert "sell-only top-trader flow" in audit.corrected_summary.lower()
+

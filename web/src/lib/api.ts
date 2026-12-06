@@ -150,6 +150,7 @@ export interface RWABenchmarkRow {
 }
 
 export interface HedgeRecommendation {
+  status?: "recommendation_only" | string;
   should_hedge: boolean;
   suggested_hedge_allocation_pct: number;
   target_rwa_id: string;

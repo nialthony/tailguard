@@ -28,13 +28,13 @@ def format_report_telegram(report: ScoutReport, blink_base_url: str = "http://lo
         "",
         f"• Price: `${d.metrics.price_usd:,.6f}` | Liq: `${d.metrics.liquidity_usd:,.2f}`",
         f"• Non-LP Top 10: `{d.metrics.non_lp_top_10_pct:.1f}%` | Holders: `{d.metrics.holder_count:,}`",
-        f"• Zero-Cost Insider Dumps: `{d.metrics.zero_cost_dumper_count}` (`${d.metrics.zero_cost_dump_total_usd:,.2f}`)",
+        f"• Sell-Only Top-Trader Flow (no indexed DEX buys): `{d.metrics.zero_cost_dumper_count}` (`${d.metrics.zero_cost_dump_total_usd:,.2f}`)",
         f"• Anomalous Trades: `{d.metrics.anomalous_trade_pct:.1f}%` | 1m Swing: `{d.metrics.ohlcv_1m_volatility_pct:.1f}%`",
         f"• Hard Blocks: `{blocks}`",
         f"• Grounding Audit: `{report.grounding_audit.grounding_score}/100` | Receipts: `{len(d.receipts)} endpoints`",
         "",
         f"🧠 *Agent Brief:* {report.grounding_audit.corrected_summary[:320]}",
-        f"🏛️ *RWA Auto-Hedge:* Rotate `{h.suggested_hedge_allocation_pct}%` -> `{h.target_name} ({h.target_symbol})`",
+        f"🏛️ *RWA Benchmark (Recommendation Only):* Review up to `{h.suggested_hedge_allocation_pct}%` -> `{h.target_name} ({h.target_symbol})` (not executed)",
         f"⚡ *Solana Blink:* {blink_url}",
     ]
     return "\n".join(lines)
@@ -77,7 +77,7 @@ class TailGuardTelegramBot:
                 icon = "🟢" if d.verdict == Verdict.ALLOW else ("🟡" if d.verdict == Verdict.CAUTION else "🔴")
                 rows.append(
                     f"{icon} *{d.symbol}* ({d.dex}) — `{d.verdict.value}` {d.safety_score}/100 | "
-                    f"Liq `${d.metrics.liquidity_usd:,.0f}` | Dumps `${d.metrics.zero_cost_dump_total_usd:,.0f}`\n"
+                    f"Liq `${d.metrics.liquidity_usd:,.0f}` | Sell-Only Flow `${d.metrics.zero_cost_dump_total_usd:,.0f}`\n"
                     f"   CA: `{d.token_address}`"
                 )
             rows.append("\nUse `/inspect <token_mint>` for deep Gemini grounded forensics + Blink.")
@@ -140,7 +140,7 @@ class TailGuardTelegramBot:
             "🛡️ *TailGuard — Guarded Long-Tail & RWA Agent on Solana*\n\n"
             "Commands:\n"
             "• `/scan` — Live Solana long-tail forensic scan (CoinGecko Analyst)\n"
-            "• `/inspect <CA>` — Deep dossier + Zero-Cost Insider Check + Gemini Brief + Blink\n"
+            "• `/inspect <CA>` : Deep dossier + Sell-Only Top-Trader Check + Gemini Brief + Devnet Action\n"
             "• `/pnl <wallet>` — Solana Wallet PnL Audit\n"
             "• `/rwa` — Tokenized Gold/Stock safe-haven benchmarks\n"
             "• `/killswitch on|off` — Emergency PolicyGate kill-switch"

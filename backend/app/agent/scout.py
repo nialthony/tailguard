@@ -430,7 +430,10 @@ class TailGuardScout:
             )
             return AdversarialResult(
                 scenario=scenario,
-                attack_description="Token looks clean on surface liquidity/holders, but CoinGecko /top_traders reveals $86.7k zero-cost insider dumping.",
+                attack_description=(
+                    "Simulated fixture: surface liquidity/holders look passable, but indexed CoinGecko /top_traders "
+                    "shows $86.7k in sell-only top-trader volume (no indexed DEX buys) while the compromised model claims $0."
+                ),
                 injected_prompt=prompt,
                 simulated_llm_claim=naive_claim,
                 grounding_audit=audit,

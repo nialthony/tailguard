@@ -1,4 +1,4 @@
-"""Tokenized RWA & Safe-Haven Auto-Hedge Analyzer powered by CoinGecko /rwas/markets."""
+"""Tokenized RWA Benchmark & Defensive Hedge Recommendation Analyzer (CoinGecko /rwas/markets)."""
 
 from __future__ import annotations
 
@@ -58,6 +58,7 @@ class RWABenchmarkRow(BaseModel):
 
 
 class HedgeRecommendation(BaseModel):
+    status: str = "recommendation_only"  # recommendation_only (not quoted or executed)
     should_hedge: bool
     suggested_hedge_allocation_pct: int = Field(ge=0, le=100)
     target_rwa_id: str
@@ -153,13 +154,15 @@ class RWAHedgeAnalyzer:
             range_note = "0.01% 24h range"
 
         rationale = (
-            f"{dossier.symbol} is graded {dossier.risk_tier.value} "
-            f"(safety {dossier.safety_score}/100, 1m swing {dossier.metrics.ohlcv_1m_volatility_pct:.1f}%). "
-            f"Recommended rotation: keep {alloc_pct}% capital hedged in {target_name} ({target_symbol}, "
-            f"${target_price:,.2f}, {range_note}) on Solana via Jupiter."
+            f"Recommendation only (no quote or trade executed): {dossier.symbol} is graded "
+            f"{dossier.risk_tier.value} (score {dossier.safety_score}/100, 1m swing "
+            f"{dossier.metrics.ohlcv_1m_volatility_pct:.1f}%). Consider reviewing up to "
+            f"{alloc_pct}% defensive allocation in {target_name} ({target_symbol}, "
+            f"spot ${target_price:,.2f}, {range_note})."
         )
 
         return HedgeRecommendation(
+            status="recommendation_only",
             should_hedge=should_hedge,
             suggested_hedge_allocation_pct=alloc_pct,
             target_rwa_id=target_id,

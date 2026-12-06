@@ -10,6 +10,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.agent.scout import AdversarialResult, ScoutReport, TailGuardScout
 from app.config import settings
@@ -21,7 +22,7 @@ from app.security import (
     validate_solana_pubkey,
 )
 from app.solana.anchor_guard import AnchorPolicyClient, AnchorPolicyState, UnsignedAnchorTx
-from app.solana.blinks import build_blinks_router
+from app.solana.blinks import ACTIONS_HEADERS, build_blinks_router
 from app.solana.jupiter import GuardedSwapResult, JupiterRouter
 from app.solana.x402 import UnsignedX402PaymentTx, X402Gate
 
@@ -65,6 +66,24 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["X-PAYMENT-REQUIRED", "X-PAYMENT-RECEIPT", "X-Action-Version", "X-Blockchain-Ids"],
 )
+
+
+class SolanaActionsHeadersMiddleware(BaseHTTPMiddleware):
+    """Guarantees Solana Actions v2.1.3 CORS + X-Action-Version + X-Blockchain-Ids on OPTIONS/GET/POST."""
+
+    async def dispatch(self, request: Request, call_next):  # type: ignore[override]
+        path = request.url.path
+        is_action_route = path == "/actions.json" or path.startswith("/api/actions/")
+        if is_action_route and request.method == "OPTIONS":
+            return JSONResponse(content={}, status_code=200, headers=ACTIONS_HEADERS)
+        response = await call_next(request)
+        if is_action_route:
+            for k, v in ACTIONS_HEADERS.items():
+                response.headers[k] = v
+        return response
+
+
+app.add_middleware(SolanaActionsHeadersMiddleware)
 
 # Mount Solana Actions & Blinks router
 app.include_router(build_blinks_router(scout, jupiter, anchor_client))

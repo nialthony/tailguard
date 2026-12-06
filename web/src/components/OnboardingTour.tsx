@@ -29,7 +29,7 @@ export const TOUR_STEPS: TourStep[] = [
     tab: "swap",
     target: "preflight",
     title: "Deterministic findings and policy enforcement",
-    body: "Every pool is checked for liquidity, mint and freeze authorities, non-LP top-10 concentration, data freshness, and zero-cost insider dumps. Blocked tokens stop Jupiter quoting before routing. Passing checks does not guarantee a token is risk-free.",
+    body: "Every pool is checked for liquidity, mint and freeze authorities, non-LP top-10 concentration, data freshness, and sell-only top-trader flow (no indexed DEX buys). Blocked tokens stop Jupiter quoting before routing. Passing checks does not guarantee a token is risk-free.",
     tip: "Compare an established Solana token (SOL, JUP, BONK) against a trending long-tail pool, or test slippage above 5%.",
   },
   {
@@ -37,7 +37,7 @@ export const TOUR_STEPS: TourStep[] = [
     tab: "swap",
     target: "forensics",
     title: "Grounded briefs, CoinGecko receipts, Blinks, and Solana Devnet receipts",
-    body: "Inspect per-factor findings, raw CoinGecko receipt hashes, Gemini 3.5 grounding verification, 1m OHLCV and 7d holder charts, Solana Blinks, and optional Solana Devnet Anchor AuditReceipt transactions.",
+    body: "Inspect per-factor findings, raw CoinGecko receipt hashes, Gemini 3.5 grounding verification, 1m OHLCV and 7d holder charts, Solana Devnet Action previews, and optional Solana Devnet Anchor AuditReceipt transactions.",
     tip: "Click Run Gemini 3.5 audit or open Custom prompt to test prompt-injection resistance.",
   },
   {
@@ -53,7 +53,7 @@ export const TOUR_STEPS: TourStep[] = [
     tab: "redteam",
     target: "redteam",
     title: "Red-Team attack lab, x402 commerce, and Devnet policy",
-    body: "Launch simulated prompt-injection and insider-trap attacks here, or switch to x402 & Policy to test HTTP 402 Solana USDC dossiers and inspect the live Solana Devnet Anchor PolicyConfig PDA.",
+    body: "Launch simulated prompt-injection and sell-only trap fixtures here, or switch to x402 & Policy to test HTTP 402 Solana Devnet dossiers and inspect the live Solana Devnet Anchor PolicyConfig PDA.",
     tip: "Re-open this walkthrough anytime from the Guide button in the top bar.",
   },
 ];

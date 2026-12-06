@@ -211,7 +211,7 @@ export function TokenPickerModal({
                     </span>
                     {d.metrics.zero_cost_dump_total_usd > 0 && (
                       <div className="mt-0.5 font-data text-[11px] text-[#FDA4AF]">
-                        Dump {fmtUsd(d.metrics.zero_cost_dump_total_usd, true)}
+                        Sell-only {fmtUsd(d.metrics.zero_cost_dump_total_usd, true)}
                       </div>
                     )}
                   </div>

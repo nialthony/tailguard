@@ -391,7 +391,7 @@ export function X402PolicyTab({ connectedWallet = "", onWalletConnected }: X402P
                 [
                   ["min_liquidity_usd", "Min liquidity (USD)"],
                   ["max_top10_non_lp_pct", "Max non-LP top 10 (%)"],
-                  ["max_zero_cost_dump_usd", "Max insider dump (USD)"],
+                  ["max_zero_cost_dump_usd", "Max sell-only top-trader flow (USD)"],
                   ["max_trade_size_usd", "Max trade size (USD)"],
                   ["daily_spend_cap_usd", "Daily spend cap (USD)"],
                   ["max_1m_volatility_pct", "Max 1m volatility (%)"],

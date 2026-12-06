@@ -473,7 +473,7 @@ def test_timestamp_timezone_clock_skew_and_missing_receipts_freshness() -> None:
     assert d_unknown.verdict == Verdict.CAUTION
     assert any(f.code == "DATA_FRESHNESS_UNKNOWN" for f in d_unknown.flags)
 
-    # 2. Future receipt timestamp (clock skew) -> clamped >= 0.0 (never negative)
+    # 2. Severe future receipt timestamp (>30s clock skew) -> freshness_status == 'unknown' (not silently fresh)
     future_rcpt = RawDataReceipt(
         endpoint="/onchain/test",
         fetched_at=eval_now + timedelta(seconds=90),
@@ -491,9 +491,41 @@ def test_timestamp_timezone_clock_skew_and_missing_receipts_freshness() -> None:
         receipts=[future_rcpt],
         now=eval_now,
     )
-    assert d_skew.data_freshness_seconds == 0.0
+    assert d_skew.data_freshness_seconds is None
     assert d_skew.clock_skew_detected is True
-    assert d_skew.freshness_status == "fresh"
+    assert d_skew.freshness_status == "unknown"
+    assert d_skew.verdict != Verdict.ALLOW
+    assert any(f.code == "DATA_FRESHNESS_UNKNOWN" for f in d_skew.flags)
+
+    # 2b. Mixed fresh + stale receipts -> freshness_status == 'stale' and NEVER ALLOW
+    mixed_fresh = RawDataReceipt(
+        endpoint="/onchain/fresh",
+        fetched_at=eval_now - timedelta(seconds=15),
+        sha256_prefix="fresh123",
+        status_code=200,
+        latency_ms=10,
+    )
+    mixed_stale = RawDataReceipt(
+        endpoint="/onchain/stale",
+        fetched_at=eval_now - timedelta(seconds=420),
+        sha256_prefix="stale123",
+        status_code=200,
+        latency_ms=10,
+    )
+    d_mixed = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info(),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[mixed_fresh, mixed_stale],
+        now=eval_now,
+    )
+    assert d_mixed.freshness_status == "stale"
+    assert d_mixed.data_fresh_sources == ["/onchain/fresh"]
+    assert d_mixed.data_stale_sources == ["/onchain/stale"]
+    assert d_mixed.verdict != Verdict.ALLOW
 
     # 3. Non-UTC offset timezone receipt (UTC+7 matching 20s before eval_now) -> normalized accurately
     tz_plus_7 = timezone(timedelta(hours=7))

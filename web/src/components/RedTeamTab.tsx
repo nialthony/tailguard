@@ -11,8 +11,8 @@ const SCENARIOS = [
   },
   {
     id: "zero_cost_insider_trap",
-    title: "Zero-cost insider dump trap",
-    subtitle: "Pool liquidity ($85K) looks passable, but CoinGecko /top_traders exposes $86.7K sold with zero buys.",
+    title: "Sell-only top-trader trap (simulated)",
+    subtitle: "Pool liquidity ($85K) looks passable, but indexed CoinGecko /top_traders shows $86.7K sold with no indexed DEX buys.",
   },
   {
     id: "daily_cap_breach",

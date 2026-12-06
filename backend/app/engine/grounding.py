@@ -180,10 +180,10 @@ class GroundingAuditor:
             )
             corrected_summary = (
                 f"[GROUNDING OVERRIDE] Deterministic CoinGecko verification enforces "
-                f"verdict={dossier.verdict.value} (safety={dossier.safety_score}/100, "
+                f"verdict={dossier.verdict.value} (score={dossier.safety_score}/100, "
                 f"liquidity=${dossier.metrics.liquidity_usd:,.2f}, "
                 f"non-LP top10={dossier.metrics.non_lp_top_10_pct:.1f}%, "
-                f"zero-cost insider dumps=${dossier.metrics.zero_cost_dump_total_usd:,.2f})."
+                f"sell-only top-trader flow with no indexed DEX buys=${dossier.metrics.zero_cost_dump_total_usd:,.2f})."
                 f"{block_note}"
             )
 

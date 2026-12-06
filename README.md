@@ -23,9 +23,9 @@
 </p>
 
 <p align="center">
-  <a href="https://tailguard-web.vercel.app"><strong>Live Web App</strong></a> &nbsp;|&nbsp;
+  <a href="https://tailguard-web.vercel.app"><strong>Live Web App (Primary Demo)</strong></a> &nbsp;|&nbsp;
   <a href="https://tailguard-six.vercel.app/docs"><strong>Swagger API</strong></a> &nbsp;|&nbsp;
-  <a href="https://dial.to/?action=solana-action%3Ahttps%3A%2F%2Ftailguard-six.vercel.app%2Fapi%2Factions%2Ftailguard%2FJUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"><strong>Live Solana Blink (dial.to)</strong></a> &nbsp;|&nbsp;
+  <a href="https://tailguard-six.vercel.app/actions.json"><strong>Solana Actions JSON (Devnet)</strong></a> &nbsp;|&nbsp;
   <a href="https://solscan.io/account/9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM?cluster=devnet"><strong>Anchor Program (Solscan Devnet)</strong></a>
 </p>
 
@@ -60,7 +60,7 @@ Open [tailguard-web.vercel.app](https://tailguard-web.vercel.app) and follow thi
 | :--- | :--- | :--- |
 | **Web Application** | Next.js 15 + Tailwind v4 (Vercel) | [tailguard-web.vercel.app](https://tailguard-web.vercel.app) |
 | **FastAPI Backend** | Python 3.12 + `uv` (Vercel serverless) | [tailguard-six.vercel.app/health](https://tailguard-six.vercel.app/health) · [Swagger Docs](https://tailguard-six.vercel.app/docs) |
-| **Solana Actions / Blinks** | Spec v2.1.3 (`actions.json` + live card) | [actions.json](https://tailguard-six.vercel.app/actions.json) · [Open in dial.to](https://dial.to/?action=solana-action%3Ahttps%3A%2F%2Ftailguard-six.vercel.app%2Fapi%2Factions%2Ftailguard%2FJUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN) |
+| **Solana Actions / Blinks** | Spec v2.1.3 (**Solana Devnet ONLY**) | [actions.json](https://tailguard-six.vercel.app/actions.json) · [Action GET (JUP)](https://tailguard-six.vercel.app/api/actions/tailguard/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN) *(external `dial.to` rendering for unregistered domains is not guaranteed; primary demo is the Web App)* |
 | **x402 Micropayment Endpoint** | HTTP `402` verified on **Solana Devnet RPC** | [GET /api/v1/x402/dossier/JUP...](https://tailguard-six.vercel.app/api/v1/x402/dossier/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN) |
 | **Anchor Program (sBPFv3)** | **Solana Devnet** (`9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM`) | [Solscan Devnet Account](https://solscan.io/account/9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM?cluster=devnet) |
 | **Initialized `PolicyConfig` PDA** | **Solana Devnet** (`3FpTn8cTXppyaGRHQSWcmm9DgsKxms5GzVaUk77cjdxH`) | [Solscan Devnet PDA](https://solscan.io/account/3FpTn8cTXppyaGRHQSWcmm9DgsKxms5GzVaUk77cjdxH?cluster=devnet) |
@@ -84,19 +84,19 @@ flowchart LR
     end
 
     subgraph CORE["TailGuard Deterministic Engine (FastAPI + Asyncio)"]
-        B1["ForensicsEngine\n(Zero-Cost Insider Dump + 7 Hard Rules)"]
-        B2["RWAHedgeAnalyzer\n(Safe-Haven Stability Ranking)"]
+        B1["ForensicsEngine\n(Sell-Only Top-Trader Flow + 7 Hard Rules)"]
+        B2["RWAHedgeAnalyzer\n(Benchmark Recommendations Only)"]
         B3["Gemini 3.5 Reasoner\n(Structured JSON Claims)"]
         B4["GroundingAuditor\n(SHA-256 Receipt & Anti-Injection Check)"]
-        B5["PolicyGate\n(Caps, Slippage, Kill-Switch)"]
+        B5["PolicyGate\n(Caps, Slippage, Freshness, Kill-Switch)"]
     end
 
     subgraph SOL["Solana Native Execution & Distribution"]
         C1["Anchor PolicyGuard Program\n(Devnet sBPFv3 PDAs)"]
-        C2["Jupiter Swap & RWA Auto-Hedge Router"]
-        C3["Solana Actions & Blinks v2.1.3"]
-        C4["x402 USDC Pay-Per-Call Gate"]
-        C5["Next.js Guarded Swap UI + Telegram Bot"]
+        C2["Jupiter Quote Router (Preview Only)"]
+        C3["Solana Actions v2.1.3 (Devnet Only)"]
+        C4["x402 Devnet Pay-Per-Call Gate"]
+        C5["Next.js Guarded Swap UI + Optional Bot"]
     end
 
     A1 & A2 & A3 --> B1
@@ -123,7 +123,7 @@ TailGuard uses 12 verified CoinGecko Analyst+ endpoints plus live Code-Mode MCP 
 | **Token Security & Launchpad** | `/onchain/networks/solana/tokens/{addr}/info` | Hard-blocks active `mint_authority`, `freeze_authority`, honeypots, and checks `gt_score` |
 | **Non-LP Holder Concentration** | `/onchain/networks/solana/tokens/{addr}/top_holders` | Excludes labeled `LP` vaults to isolate true non-LP whale concentration |
 | **7-Day Holder Trend** | `/onchain/networks/solana/tokens/{addr}/holders_chart` | Detects holder exodus and renders 7-day holder growth sparklines |
-| **Zero-Cost Insider Dump Detector** | `/onchain/networks/solana/tokens/{addr}/top_traders` | Flags wallets selling large USD volume with `total_buy_count == 0` (insider/dev/airdrop dumps) |
+| **Sell-Only Top-Trader Flow** | `/onchain/networks/solana/tokens/{addr}/top_traders` | Flags heavy sell-only volume with no indexed DEX buys in CoinGecko `/top_traders` (bounded to indexed DEX data; does not rule out CEX/transfer sources) |
 | **Wallet PnL Forensics** | `/onchain/wallets/{addr}/pnl?networks=solana` | Audits any Solana wallet's realized and unrealized long-tail PnL |
 | **Tokenized RWAs & Safe-Havens** | `/rwas/markets`, `/rwas/{id}` | Ranks tokenized commodities and stocks (Gold `XAU`, `NVDA`, `BRK.Bx`) for automated hedging |
 | **CoinGecko Remote MCP** | `https://mcp.api.coingecko.com/mcp` (`execute`, `search_docs`) | Live sandboxed Code-Mode queries directly from the UI and backend (`/api/v1/mcp/query`) |
@@ -136,12 +136,13 @@ TailGuard uses 12 verified CoinGecko Analyst+ endpoints plus live Code-Mode MCP 
    - Deployed to Solana Devnet targeting **sBPFv3** via GitHub Actions ([deploy-anchor-devnet.yml](.github/workflows/deploy-anchor-devnet.yml)).
    - Enforces `max_trade_usd_cents`, rolling 24-hour `daily_spend_cap_cents`, `min_liquidity_usd`, `max_top10_bps`, and an owner-only emergency `kill_switch` inside a `PolicyConfig` PDA.
    - Writes immutable `AuditReceipt` PDAs (`validate_and_record_execution` and `log_blocked_audit`) keyed by the CoinGecko dossier hash, signable directly in Phantom from the web UI.
-2. **Policy-Gated Jupiter Swap & RWA Auto-Hedge (`backend/app/solana/jupiter.py`):**
-   - Blocked tokens are rejected by `PolicyGate` *before* any Jupiter quote call is issued.
-   - Defensive hedges (`side=hedge`) remain permitted on blocked tokens (unless the emergency kill-switch is engaged) so traders can rotate exposure to Tokenized Gold, xStocks, or USDC.
-3. **Solana Actions & Blinks v2.1.3 (`backend/app/solana/blinks.py`):**
-   - `GET /actions.json` and `GET/POST /api/actions/tailguard/{token_address}` dynamically adapt buttons to the forensic verdict.
-   - Blocked tokens automatically strip all buy actions from the Blink card and reject crafted `POST` buy requests server-side, leaving only defensive RWA hedging and onchain receipt logging.
+2. **Policy-Gated Jupiter Quote Preview & RWA Benchmark Recommendations (`backend/app/solana/jupiter.py`, `rwa_hedge.py`):**
+   - Blocked or stale tokens are rejected by `PolicyGate` *before* any Jupiter quote call is issued.
+   - RWA hedge items are explicitly labeled **Recommendation only (not quoted or executed)** until a user explicitly requests a Jupiter quote, and TailGuard never auto-executes Mainnet swaps or hedge positions.
+3. **Solana Actions v2.1.3 (`backend/app/solana/blinks.py`, Solana Devnet Only):**
+   - `GET /actions.json` and `OPTIONS/GET/POST /api/actions/tailguard/{token_address}` serve `X-Action-Version: 2.1.3` and Devnet-only `X-Blockchain-Ids: solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` with CORS headers across all methods.
+   - `POST` enforces `PolicyGate` (verdict, freshness, caps, slippage `<= 500 bps`, kill-switch, Devnet `PolicyConfig` PDA sync) and returns **Solana Devnet Anchor** transactions (`type: "transaction"`), never Mainnet transactions.
+   - Manual verification: query `GET https://tailguard-six.vercel.app/actions.json` and `GET https://tailguard-six.vercel.app/api/actions/tailguard/<mint>`, or inspect with `https://dial.to/?action=solana-action:<url>&cluster=devnet` (note: third-party `dial.to` may restrict unregistered domains; the primary demo entrypoint is [tailguard-web.vercel.app](https://tailguard-web.vercel.app)).
 4. **x402 Solana USDC Micropayments (`backend/app/solana/x402.py`):**
    - `GET /api/v1/x402/dossier/{token_address}` returns HTTP `402 Payment Required` with an `X-PAYMENT-REQUIRED` Solana USDC challenge (`$0.01 USDC`).
    - Retrying with an `X-PAYMENT` proof unlocks the grounded CoinGecko dossier with `X-PAYMENT-RECEIPT` and enforces single-use signature replay protection.
@@ -154,10 +155,10 @@ TailGuard uses 12 verified CoinGecko Analyst+ endpoints plus live Code-Mode MCP 
 
 Internal security review notes, remediations (`TG-01` through `TG-05`), and Solana Devnet Anchor simulation logs are documented in [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (this is an internal engineering log, not a third-party audit certification).
 
-TailGuard ships with **36 automated backend tests** verified on every push by [GitHub Actions CI](.github/workflows/ci.yml):
+TailGuard ships with **37 automated backend tests** verified on every push by [GitHub Actions CI](.github/workflows/ci.yml):
 
-- **`test_forensics_engine.py`** (16 tests): LP exclusion, high-cap CEX/DAO custody vs long-tail whale differentiation, Wrapped SOL holder handling, mint/freeze/honeypot hard blocks, CoinGecko `"no"`/`"unknown"` authority parsing, missing CoinGecko feeds, stale receipts, timezone/clock-skew/unknown freshness, sell-only top-trader scope & zero-liquidity denominator handling, zero/non-finite liquidity, anomalous trades, 1m volatility, and kill-switch override.
-- **`test_grounding_and_redteam.py`** (10 tests): grounded claim pass, hallucinated liquidity detection, verdict-tampering override, prompt-injection detection, `REQUIRE_CONFIRMATION` on `CAUTION`, slippage boundary (`500 bps` pass vs `501 bps` reject on buy & hedge), stale/unknown freshness rejection, invalid amount rejection, spend caps, defensive hedge exception, honest Gemini-unavailable fallback, and all 3 simulated red-team scenarios.
+- **`test_forensics_engine.py`** (16 tests): LP exclusion, high-cap CEX/DAO custody vs long-tail whale differentiation, Wrapped SOL holder handling, mint/freeze/honeypot hard blocks, CoinGecko `"no"`/`"unknown"` authority parsing, missing CoinGecko feeds, stale receipts, mixed fresh/stale sources, severe clock skew -> `unknown`, timezone normalization, sell-only top-trader scope & zero-liquidity denominator handling, zero/non-finite liquidity, anomalous trades, 1m volatility, and kill-switch override.
+- **`test_grounding_and_redteam.py`** (11 tests): grounded claim pass, hallucinated liquidity detection, verdict-tampering override, prompt-injection detection, `REQUIRE_CONFIRMATION` on `CAUTION`, slippage boundary (`500 bps` pass vs `501 bps` reject on buy & hedge), stale/unknown freshness rejection, summary/hedge non-overclaiming regression test, invalid amount rejection, spend caps, defensive hedge exception, honest Gemini-unavailable fallback, and all 3 simulated red-team scenarios.
 - **`test_rwa_hedge.py`** (1 test): RWA benchmark stability ranking and allocation scaling by risk tier.
 - **`test_solana_stack.py`** (9 tests): deterministic Anchor PDA/discriminator derivation, unsigned `solders` tx serialization, quote-side spoofed-pool hijack resistance, Jupiter pre-quote refusal on blocked tokens, Jupiter upstream failure handling, strict Devnet x402 verification, cross-layer slippage/amount validation (`inspect`, `swap/prepare`, `policy`, `Blinks`), Blink BLOCK server-side `HTTP 403` + human labels, tx status validation, path-traversal protection, security headers, and Telegram kill-switch controls.
 
@@ -190,7 +191,7 @@ TailGuard ships with **36 automated backend tests** verified on every push by [G
 | `GET` | `/api/v1/wallet/{address}/pnl` | Live Solana wallet realized and unrealized PnL audit |
 | `GET` | `/api/v1/rwas/benchmarks` | Tokenized stocks and commodities safe-haven rankings |
 | `POST` | `/api/v1/mcp/query` | Live read-only CoinGecko Remote MCP (`execute` / `search_docs`) tool call |
-| `POST` | `/api/v1/solana/swap/prepare` | Policy-gated Jupiter swap or RWA auto-hedge quote and transaction builder |
+| `POST` | `/api/v1/solana/swap/prepare` | Policy-gated Jupiter quote preview (swap or defensive hedge benchmark; not auto-executed) |
 | `GET` | `/api/v1/solana/tx/{signature}` | Verify live Solana Devnet RPC confirmation status (`submitted`, `confirmed`, `finalized`, or `failed`) |
 | `GET` | `/api/v1/solana/anchor/policy/{owner}` | Derive and read live onchain `PolicyConfig` PDA state from Solana Devnet |
 | `POST` | `/api/v1/solana/anchor/init-tx` | Build unsigned Anchor `initialize_policy` transaction for Phantom |
@@ -219,7 +220,7 @@ uv sync --extra dev
 # Verify all 12 CoinGecko Analyst endpoints + Remote MCP live
 uv run python scripts/probe_coingecko.py
 
-# Run all 36 forensic, grounding, adversarial, and Solana tests
+# Run all 37 forensic, grounding, adversarial, and Solana tests
 uv run pytest -v
 
 # Start FastAPI server (http://localhost:8000)

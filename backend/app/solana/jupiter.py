@@ -192,6 +192,7 @@ class JupiterRouter:
                     ),
                 )
 
+        quote_kind = "Hedge quote" if side.lower() == "hedge" else "Swap quote"
         return GuardedSwapResult(
             approved=True,
             execution_status="ready_to_sign" if tx_b64 else "quoted_not_executed",
@@ -199,11 +200,11 @@ class JupiterRouter:
             quote=quote,
             swap_transaction_base64=tx_b64,
             message=(
-                f"Policy {decision.action}. Jupiter mainnet quote fetched "
+                f"Policy {decision.action}. {quote_kind} available via Jupiter "
                 f"({', '.join(quote.route_labels) or 'Jupiter'}): "
-                f"${amount_usd:,.2f} USDC -> {quote.out_amount} atomic units "
+                f"${amount_usd:,.2f} USDC -> {quote.out_amount_ui if quote.out_amount_ui is not None else quote.out_amount} "
                 f"(price impact {quote.price_impact_pct}%, slippage limit {slippage_bps / 100:.2f}%). "
-                "Quote only: no mainnet swap has been executed."
+                "Quote only: execution output may differ and no swap or hedge transaction has been executed."
             ),
         )
 

@@ -562,6 +562,25 @@ export default function TailGuardApp() {
       ? "stale"
       : "fresh";
   const isDataStaleOrUnknown = derivedFreshness !== "fresh";
+  const effectivePreFlightMeta = !d || !vMeta
+    ? null
+    : derivedFreshness === "stale"
+    ? {
+        label: "STALE RESULT · Informational only",
+        chipClass: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
+        stripBorder: "border-[#F59E0B]/40",
+      }
+    : derivedFreshness === "unknown"
+    ? {
+        label: "FRESHNESS UNKNOWN",
+        chipClass: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
+        stripBorder: "border-[#F59E0B]/40",
+      }
+    : {
+        label: `${vMeta.label} · ${d.safety_score}/100`,
+        chipClass: vMeta.chipClass,
+        stripBorder: vMeta.stripBorder,
+      };
   const blockingFlags = d ? d.flags.filter((f) => f.hard_block) : [];
   const canSubmitBuy =
     Boolean(d) &&
@@ -995,24 +1014,32 @@ export default function TailGuardApp() {
                 </div>
 
                 {/* Integrated Pre-Flight CoinGecko Forensic Firewall Strip */}
-                {d && vMeta && (
+                {d && effectivePreFlightMeta && (
                   <div
-                    className={`mt-3 rounded-2xl border bg-[#0C0F17] p-3.5 ${vMeta.stripBorder} ${
+                    className={`mt-3 rounded-2xl border bg-[#0C0F17] p-3.5 ${effectivePreFlightMeta.stripBorder} ${
                       tourOpen && TOUR_STEPS[tourStep]?.target === "preflight"
                         ? "ring-2 ring-[#14F195]/40"
                         : ""
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-medium text-[#CBD5E1]">
                         TailGuard Pre-Flight Audit
                       </span>
                       <span
-                        className={`rounded-lg border px-2 py-0.5 font-data text-xs font-semibold ${vMeta.chipClass}`}
+                        className={`rounded-lg border px-2 py-0.5 font-data text-xs font-semibold ${effectivePreFlightMeta.chipClass}`}
                       >
-                        {vMeta.label} · {d.safety_score}/100
+                        {effectivePreFlightMeta.label}
                       </span>
                     </div>
+
+                    {isDataStaleOrUnknown && (
+                      <div className="mt-2 rounded-xl border border-[#F59E0B]/35 bg-[#271E0F]/70 px-2.5 py-1.5 text-[11px] text-[#FCD34D]">
+                        {derivedFreshness === "stale"
+                          ? `Stale audit (${fmtAgeSeconds(liveDataAgeSeconds)}): informational only. Refresh audit before quoting or swapping.`
+                          : "Freshness unknown: timestamp could not be verified. Refresh audit before quoting or swapping."}
+                      </div>
+                    )}
 
                     <dl className="mt-2.5 grid grid-cols-3 gap-2 border-t border-[#202738] pt-2.5 font-data text-xs">
                       <div>
@@ -1191,24 +1218,29 @@ export default function TailGuardApp() {
                       </span>
                       <span className="rounded bg-[#0C0F17] px-1.5 py-0.5 text-[10px] text-[#CBD5E1]">
                         {swapResult.execution_status === "blocked"
-                          ? "BLOCKED"
+                          ? "POLICY BLOCKED (NOT EXECUTED)"
                           : swapResult.execution_status === "quote_unavailable"
                           ? "QUOTE UNAVAILABLE"
-                          : "QUOTE READY (DEVNET MODE)"}
+                          : "QUOTE AVAILABLE (NOT EXECUTED)"}
                       </span>
                     </div>
 
                     {swapResult.quote ? (
-                      <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#0C0F17]/80 p-2.5 font-data text-[11px]">
-                        <div>
-                          <span className="text-[#8E98AD]">Route:</span>{" "}
-                          <span className="text-white">
-                            {swapResult.quote.route_labels.join(" -> ") || "Jupiter"}
-                          </span>
+                      <div className="space-y-1.5 rounded-xl bg-[#0C0F17]/80 p-2.5 font-data text-[11px]">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <span className="text-[#8E98AD]">Route:</span>{" "}
+                            <span className="text-white">
+                              {swapResult.quote.route_labels.join(" -> ") || "Jupiter"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[#8E98AD]">Impact:</span>{" "}
+                            <span className="text-white">{swapResult.quote.price_impact_pct}%</span>
+                          </div>
                         </div>
-                        <div>
-                          <span className="text-[#8E98AD]">Impact:</span>{" "}
-                          <span className="text-white">{swapResult.quote.price_impact_pct}%</span>
+                        <div className="text-[10px] text-[#8E98AD]">
+                          Jupiter quote ({fmtTimestamp(swapResult.quote.quoted_at)}): execution output may differ; no Mainnet swap or hedge transaction has been executed.
                         </div>
                       </div>
                     ) : (
@@ -1332,7 +1364,7 @@ export default function TailGuardApp() {
                 <div className="rounded-3xl border border-[#202738] bg-[#121620] p-8 text-sm text-[#8E98AD]">
                   {loadingFeed
                     ? "Running live CoinGecko Analyst forensic scan across Solana DEX pools..."
-                    : "Select a token on the left to inspect its CoinGecko Analyst forensic dossier, zero-cost insider dumpers, Gemini grounded brief, and Solana Blink."}
+                    : "Select a token on the left to inspect its CoinGecko Analyst forensic dossier, sell-only top-trader flow, Gemini grounded brief, and Solana Devnet Action."}
                 </div>
               ) : (
                 <>
@@ -1472,11 +1504,19 @@ export default function TailGuardApp() {
                         </span>
                       </div>
 
-                      {d.flags.length === 0 ? (
-                        <div className="mt-2.5 rounded-xl border border-[#14F195]/25 bg-[#0F2A21]/60 px-3 py-2 text-xs text-[#14F195]">
-                          Passed all configured forensic checks.
+                      {isDataStaleOrUnknown ? (
+                        <div className="mt-2.5 rounded-xl border border-[#F59E0B]/35 bg-[#271E0F]/70 px-3 py-2 text-xs text-[#FCD34D]">
+                          {derivedFreshness === "stale"
+                            ? "Stale audit result (informational only): data exceeded the 5-minute freshness window. Refresh to run a current audit."
+                            : "Freshness unknown: data timestamps could not be verified. Refresh to run a current audit."}
                         </div>
-                      ) : (
+                      ) : d.flags.length === 0 ? (
+                        <div className="mt-2.5 rounded-xl border border-[#14F195]/25 bg-[#0F2A21]/60 px-3 py-2 text-xs text-[#14F195]">
+                          Passed all configured forensic checks (fresh snapshot).
+                        </div>
+                      ) : null}
+
+                      {d.flags.length > 0 && (
                         <div className="mt-3 space-y-2">
                           {d.flags.map((flag, idx) => (
                             <div
@@ -1591,9 +1631,17 @@ export default function TailGuardApp() {
                         </div>
                       )}
 
-                      <p className="mt-2.5 border-t border-[#202738] pt-2.5 text-xs text-[#8E98AD]">
-                        RWA hedge: <span className="text-[#CBD5E1]">{selected.hedge.rationale}</span>
-                      </p>
+                      <div className="mt-2.5 border-t border-[#202738] pt-2.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-[#CBD5E1]">RWA benchmark</span>
+                          <span className="rounded bg-[#191F2E] px-1.5 py-0.5 font-data text-[10px] text-[#8E98AD]">
+                            Recommendation only (not quoted or executed)
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[#8E98AD]">
+                          <span className="text-[#CBD5E1]">{selected.hedge.rationale}</span>
+                        </p>
+                      </div>
                     </div>
 
                     {/* 1-Minute OHLCV & 7-Day Holders Charts (CoinGecko Analyst+) */}
@@ -1746,7 +1794,7 @@ export default function TailGuardApp() {
                       <div className="mt-4 rounded-2xl border border-[#2E374E] bg-[#0C0F17] p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="text-xs font-medium text-[#8E98AD]">
-                            Solana Actions / Blink preview (v2.1.3)
+                            Solana Actions / Blink preview (v2.1.3 · Solana Devnet)
                           </div>
                           <div className="flex items-center gap-2">
                             <button
@@ -1759,21 +1807,24 @@ export default function TailGuardApp() {
                               }}
                               className="min-h-[32px] rounded-lg border border-[#202738] bg-[#121620] px-2.5 py-1 font-data text-[11px] text-[#CBD5E1] hover:border-[#14F195] hover:text-[#14F195]"
                             >
-                              {blinkCopied ? "Copied Blink URL" : "Copy Blink URL"}
+                              {blinkCopied ? "Copied Action URL" : "Copy Devnet Action URL"}
                             </button>
                             <a
                               href={`https://dial.to/?action=${encodeURIComponent(
                                 `solana-action:${API_BASE}/api/actions/tailguard/${d.token_address}`
-                              )}`}
+                              )}&cluster=devnet`}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#202738] bg-[#121620] px-2.5 py-1 font-data text-[11px] text-[#14F195] hover:border-[#14F195]"
+                              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#202738] bg-[#121620] px-2.5 py-1 font-data text-[11px] text-[#8E98AD] hover:border-[#2E374E] hover:text-white"
                             >
-                              Open in dial.to
+                              External dial.to (Devnet)
                               <ExternalLinkIcon className="h-3 w-3" />
                             </a>
                           </div>
                         </div>
+                        <p className="mt-1 text-[11px] text-[#8E98AD]">
+                          Action endpoint serves Solana Devnet Anchor transactions (PolicyGate-enforced). External dial.to may restrict unregistered domains; test directly from the Action URL above or in this web app.
+                        </p>
                         <div className="mt-1.5 text-sm font-semibold text-white">{blinkCard.title}</div>
                         <p className="mt-1 text-xs leading-relaxed text-[#CBD5E1]">
                           {blinkCard.description}

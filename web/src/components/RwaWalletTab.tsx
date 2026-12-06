@@ -89,7 +89,7 @@ export function RwaWalletTab({
               Solana long-tail pools
             </h1>
             <p className="mt-1 text-xs text-[#8E98AD] sm:text-sm">
-              Live CoinGecko trending and newly created DEX pools audited for holder concentration, authorities, and zero-cost insider dumps.
+              Live CoinGecko trending and newly created DEX pools audited for holder concentration, authorities, and sell-only top-trader flow.
             </p>
           </div>
           <button
@@ -145,7 +145,7 @@ export function RwaWalletTab({
                     <dd className="text-[#CBD5E1]">{d.metrics.non_lp_top_10_pct.toFixed(1)}%</dd>
                   </div>
                   <div>
-                    <dt className="text-[10px] text-[#8E98AD]">Zero-cost dumps</dt>
+                    <dt className="text-[10px] text-[#8E98AD]">Sell-only flow</dt>
                     <dd
                       className={
                         d.metrics.zero_cost_dump_total_usd > 0
@@ -188,7 +188,7 @@ export function RwaWalletTab({
                 <th className="py-3 pr-4 text-right">Price</th>
                 <th className="py-3 pr-4 text-right">Liquidity</th>
                 <th className="py-3 pr-4 text-right">Non-LP Top 10</th>
-                <th className="py-3 pr-4 text-right">Zero-cost dumps</th>
+                <th className="py-3 pr-4 text-right">Sell-only flow</th>
                 <th className="py-3 pr-4 text-right">Verdict</th>
                 <th className="py-3 text-right">Action</th>
               </tr>
