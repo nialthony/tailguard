@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.agent.scout import TailGuardScout
-from app.engine.forensics import Verdict
+from app.engine.forensics import MAX_ALLOWED_SLIPPAGE_BPS, Verdict
 from app.security import sanitize_error_message, validate_solana_pubkey
 from app.solana.anchor_guard import AnchorPolicyClient
 from app.solana.jupiter import JupiterRouter
@@ -70,44 +70,47 @@ def build_blinks_router(
         badge = "ALLOW" if d.verdict == Verdict.ALLOW else (
             "CAUTION" if d.verdict == Verdict.CAUTION else "BLOCKED"
         )
+        blocking_titles = [f.title for f in d.flags if f.hard_block]
         blocks_note = (
-            f" | Hard Blocks: {', '.join(d.hard_block_reasons)}"
-            if d.hard_block_reasons
+            f" | Blocked by: {', '.join(blocking_titles)}"
+            if blocking_titles
             else ""
         )
         description = (
-            f"CoinGecko Analyst Forensics ({len(d.receipts)} verified endpoints): "
+            f"CoinGecko Analyst Forensics ({len(d.receipts)} receipts): "
             f"Score {d.safety_score}/100 ({d.risk_tier.value}) | "
             f"Liq ${d.metrics.liquidity_usd:,.0f} | "
             f"Non-LP Top10 {d.metrics.non_lp_top_10_pct:.1f}% | "
-            f"Zero-Cost Dumps ${d.metrics.zero_cost_dump_total_usd:,.0f}"
+            f"Sell-Only Top-Trader Flow ${d.metrics.zero_cost_dump_total_usd:,.0f}"
             f"{blocks_note}."
         )
 
         actions: list[dict[str, Any]] = []
-        if d.verdict != Verdict.BLOCK:
+        kill_switch = scout.policy_gate.policy.kill_switch_active
+        if d.verdict != Verdict.BLOCK and not kill_switch:
             actions.append(
                 {
                     "label": f"Guarded Buy $25 {d.symbol}",
-                    "href": f"{action_url}?mode=buy&amount_usd=25",
+                    "href": f"{action_url}?mode=buy&amount_usd=25&slippage_bps=100",
                 }
             )
             actions.append(
                 {
                     "label": f"Guarded Buy $100 {d.symbol}",
-                    "href": f"{action_url}?mode=buy&amount_usd=100",
+                    "href": f"{action_url}?mode=buy&amount_usd=100&slippage_bps=100",
                 }
             )
 
+        if not kill_switch:
+            actions.append(
+                {
+                    "label": f"Defensive Hedge $50 to {h.target_symbol} (RWA)",
+                    "href": f"{action_url}?mode=hedge&amount_usd=50&slippage_bps=100",
+                }
+            )
         actions.append(
             {
-                "label": f"Auto-Hedge $50 to {h.target_symbol} (RWA)",
-                "href": f"{action_url}?mode=hedge&amount_usd=50",
-            }
-        )
-        actions.append(
-            {
-                "label": "Record Forensic Receipt Onchain (Anchor)",
+                "label": "Record Forensic Receipt on Solana Devnet (Anchor)",
                 "href": f"{action_url}?mode=log_audit&amount_usd=0",
             }
         )
@@ -135,11 +138,17 @@ def build_blinks_router(
         body: ActionPostBody,
         mode: str = Query(default="buy"),
         amount_usd: float = Query(default=25.0, ge=0.0),
+        slippage_bps: int = Query(default=100, ge=1, le=MAX_ALLOWED_SLIPPAGE_BPS),
     ) -> JSONResponse:
         mint = validate_solana_pubkey(token_address, "token_address")
         account = validate_solana_pubkey(body.account, "account")
         try:
-            report = await scout.inspect_token_address(mint, use_llm=False)
+            report = await scout.inspect_token_address(
+                mint,
+                trade_amount_usd=max(1.0, amount_usd),
+                slippage_bps=slippage_bps,
+                use_llm=False,
+            )
         except Exception as exc:
             raise HTTPException(
                 status_code=502, detail=f"CoinGecko audit failed: {sanitize_error_message(exc)}"
@@ -159,7 +168,7 @@ def build_blinks_router(
                 content={
                     "transaction": unsigned.transaction_base64,
                     "message": (
-                        f"Signed TailGuard Anchor receipt ({unsigned.instruction}) for "
+                        f"Prepared Solana Devnet Anchor receipt ({unsigned.instruction}) for "
                         f"{d.symbol} [{d.verdict.value}, hash={d.dossier_hash}]."
                     ),
                 },
@@ -174,6 +183,7 @@ def build_blinks_router(
                 user_public_key=account,
                 side="hedge",
                 output_mint_override=h.target_solana_mint,
+                slippage_bps=slippage_bps,
             )
             if not res.approved or not res.swap_transaction_base64:
                 raise HTTPException(status_code=403 if not res.approved else 502, detail=res.message)
@@ -192,6 +202,7 @@ def build_blinks_router(
             amount_usd=max(1.0, amount_usd),
             user_public_key=account,
             side="buy",
+            slippage_bps=slippage_bps,
         )
         if not res.approved:
             raise HTTPException(status_code=403, detail=res.message)

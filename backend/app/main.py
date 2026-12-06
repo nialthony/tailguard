@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.agent.scout import AdversarialResult, ScoutReport, TailGuardScout
 from app.config import settings
-from app.engine.forensics import PolicyThresholds
+from app.engine.forensics import MAX_ALLOWED_SLIPPAGE_BPS, PolicyThresholds
 from app.security import (
     SecurityHeadersMiddleware,
     SlidingWindowRateLimiter,
@@ -74,7 +74,7 @@ class InspectTokenRequest(BaseModel):
     token_address: str = Field(min_length=32, max_length=60)
     user_prompt: str = Field(default="", max_length=1000)
     trade_amount_usd: float = Field(default=100.0, gt=0, le=100_000)
-    slippage_bps: int = Field(default=100, ge=1, le=5000)
+    slippage_bps: int = Field(default=100, ge=1, le=MAX_ALLOWED_SLIPPAGE_BPS)
     use_llm: bool = True
 
 
@@ -83,7 +83,7 @@ class SwapPrepareRequest(BaseModel):
     amount_usd: float = Field(default=50.0, gt=0, le=100_000)
     user_public_key: str = ""
     side: str = Field(default="buy", description="buy | hedge")
-    slippage_bps: int = Field(default=100, ge=1, le=5000)
+    slippage_bps: int = Field(default=100, ge=1, le=MAX_ALLOWED_SLIPPAGE_BPS)
     user_prompt: str = Field(default="", max_length=1000)
 
 
@@ -188,6 +188,9 @@ async def health() -> dict[str, Any]:
         "kill_switch_active": scout.policy_gate.policy.kill_switch_active,
         "daily_spent_usd": scout.policy_gate.daily_spent_usd,
         "daily_cap_usd": scout.policy_gate.policy.daily_spend_cap_usd,
+        "max_trade_size_usd": scout.policy_gate.policy.max_trade_size_usd,
+        "max_slippage_bps": scout.policy_gate.policy.max_slippage_bps,
+        "max_data_age_seconds": scout.policy_gate.policy.max_data_age_seconds,
         "last_scan_at": scout.last_scan_at.isoformat() if scout.last_scan_at else None,
         "feed_size": len(scout.latest_feed),
     }
@@ -566,6 +569,11 @@ async def update_policy(policy: PolicyThresholds) -> PolicyThresholds:
         raise HTTPException(status_code=400, detail="max_top10_non_lp_pct cannot exceed 75%.")
     if policy.max_trade_size_usd > 50_000:
         raise HTTPException(status_code=400, detail="max_trade_size_usd cannot exceed $50,000.")
+    if policy.max_slippage_bps > MAX_ALLOWED_SLIPPAGE_BPS or policy.max_slippage_bps < 10:
+        raise HTTPException(
+            status_code=400,
+            detail=f"max_slippage_bps must be between 10 and {MAX_ALLOWED_SLIPPAGE_BPS} (5.0%).",
+        )
     return scout.policy_gate.update_policy(policy)
 
 

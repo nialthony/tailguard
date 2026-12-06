@@ -22,6 +22,9 @@ export interface HealthStatus {
   kill_switch_active: boolean;
   daily_spent_usd: number;
   daily_cap_usd: number;
+  max_trade_size_usd?: number;
+  max_slippage_bps?: number;
+  max_data_age_seconds?: number;
   last_scan_at: string | null;
   feed_size: number;
 }
@@ -31,6 +34,7 @@ export interface RiskFlag {
   severity: RiskTier;
   title: string;
   detail: string;
+  scope_note?: string | null;
   penalty: number;
   hard_block: boolean;
   observed_value?: unknown;
@@ -98,16 +102,20 @@ export interface ForensicDossier {
   pool_address: string;
   symbol: string;
   name: string;
+  decimals?: number;
   image_url?: string | null;
   dex: string;
   pair_name: string;
   generated_at: string;
+  data_oldest_fetched_at?: string | null;
+  freshness_status?: "fresh" | "stale" | "unknown" | string;
   safety_score: number;
   risk_tier: RiskTier;
   verdict: Verdict;
   hard_block_reasons: string[];
   flags: RiskFlag[];
   insider_dumpers: InsiderDumper[];
+  top_traders_sampled?: number;
   metrics: ForensicMetrics;
   ohlcv_1m?: OHLCVCandle[];
   holders_7d?: HolderPoint[];
@@ -120,6 +128,7 @@ export interface ForensicDossier {
   data_missing_sources?: string[];
   data_stale_sources?: string[];
   data_freshness_seconds?: number | null;
+  clock_skew_detected?: boolean;
   scoring_methodology_note?: string;
   receipts: RawDataReceipt[];
   dossier_hash: string;
@@ -192,6 +201,7 @@ export interface PolicyDecision {
   enforced_verdict: Verdict;
   trade_amount_usd: number;
   slippage_bps?: number;
+  max_slippage_bps?: number;
   daily_spent_usd: number;
   remaining_daily_cap_usd: number;
   kill_switch_active: boolean;
@@ -232,6 +242,8 @@ export interface PolicyThresholds {
   max_1m_volatility_pct: number;
   max_trade_size_usd: number;
   daily_spend_cap_usd: number;
+  max_slippage_bps?: number;
+  max_data_age_seconds?: number;
   kill_switch_active: boolean;
 }
 
@@ -244,8 +256,10 @@ export interface GuardedSwapResult {
     output_mint: string;
     in_amount: string;
     out_amount: string;
+    out_amount_ui?: number | null;
     price_impact_pct: number;
     slippage_bps?: number;
+    quoted_at?: string;
     route_labels: string[];
   } | null;
   swap_transaction_base64?: string | null;
@@ -516,10 +530,54 @@ export function fmtUsd(v: number | null | undefined, compact = false): string {
 }
 
 export function fmtTimestamp(iso: string | null | undefined): string {
-  if (!iso) return "Unavailable";
+  if (!iso) return "Unknown";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Unavailable";
+  if (Number.isNaN(d.getTime())) return "Unknown";
   return d.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+}
+
+export function fmtAgeSeconds(ageSeconds: number | null | undefined): string {
+  if (typeof ageSeconds !== "number" || !Number.isFinite(ageSeconds)) return "Freshness unknown";
+  const clamped = Math.max(0, Math.round(ageSeconds));
+  if (clamped < 60) return `${clamped}s ago`;
+  const mins = Math.floor(clamped / 60);
+  const rem = clamped % 60;
+  return `${mins}m ${rem}s ago`;
+}
+
+const HUMAN_CODE_LABELS: Record<string, string> = {
+  KILL_SWITCH_ACTIVE: "Emergency kill-switch active",
+  DATA_UNAVAILABLE_SECURITY: "Token security metadata unavailable",
+  DATA_UNAVAILABLE_FORENSICS: "Onchain holder/trader data unavailable",
+  PARTIAL_DATA_UNAVAILABLE: "Partial market telemetry unavailable",
+  DATA_FRESHNESS_UNKNOWN: "Data freshness unknown",
+  STALE_MARKET_DATA: "Stale market data",
+  AUTHORITY_STATUS_UNKNOWN: "Authority status unknown",
+  HONEYPOT_DETECTED: "Honeypot flagged",
+  MINT_AUTHORITY_ACTIVE: "Mint authority active",
+  FREEZE_AUTHORITY_ACTIVE: "Freeze authority active",
+  INVALID_LIQUIDITY_DATA: "Invalid liquidity reading",
+  LOW_LIQUIDITY: "Low pool liquidity",
+  EXTREME_VOLUME_TO_LIQ: "High volume-to-liquidity ratio",
+  WHALE_CONCENTRATION: "High top-10 concentration",
+  HIGH_CAP_CUSTODY_CONCENTRATION: "High-cap CEX/DAO custody concentration",
+  SINGLE_WHALE_DOMINANCE: "Single wallet dominance",
+  THIN_HOLDER_BASE: "Low holder count",
+  ZERO_COST_INSIDER_DUMP: "Heavy sell-only top-trader flow",
+  ZERO_COST_SELLERS_PRESENT: "Sell-only top-trader activity",
+  ANOMALOUS_TRADE_FLOW: "Anomalous trade flow",
+  EXTREME_1M_VOLATILITY: "Extreme 1m price swing",
+  LOW_GT_SCORE: "Low CoinGecko trust score",
+  HOLDER_EXODUS: "7-day holder contraction",
+};
+
+export function humanizeCode(code: string): string {
+  if (HUMAN_CODE_LABELS[code]) return HUMAN_CODE_LABELS[code];
+  return code
+    .toLowerCase()
+    .split("_")
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ""))
+    .join(" ");
 }
 
 export function shortAddr(addr: string): string {

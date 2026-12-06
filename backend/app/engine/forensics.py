@@ -35,6 +35,9 @@ class Verdict(str, Enum):
     BLOCK = "BLOCK"
 
 
+MAX_ALLOWED_SLIPPAGE_BPS = 500  # 5.0% hard policy ceiling (single source of truth)
+
+
 class PolicyThresholds(BaseModel):
     """Hard deterministic risk policy mirroring the Solana Anchor PolicyGuard PDA."""
 
@@ -48,6 +51,7 @@ class PolicyThresholds(BaseModel):
     max_1m_volatility_pct: float = 25.0
     max_trade_size_usd: float = 500.0
     daily_spend_cap_usd: float = 2_000.0
+    max_slippage_bps: int = Field(default=MAX_ALLOWED_SLIPPAGE_BPS, ge=10, le=MAX_ALLOWED_SLIPPAGE_BPS)
     max_data_age_seconds: int = 300
     kill_switch_active: bool = False
 
@@ -57,6 +61,7 @@ class RiskFlag(BaseModel):
     severity: RiskTier
     title: str
     detail: str
+    scope_note: str | None = None
     penalty: int = 0
     hard_block: bool = False
     observed_value: Any = None
@@ -109,16 +114,20 @@ class ForensicDossier(BaseModel):
     pool_address: str
     symbol: str
     name: str
+    decimals: int = 6
     image_url: str | None = None
     dex: str
     pair_name: str
     generated_at: datetime
+    data_oldest_fetched_at: datetime | None = None
+    freshness_status: str = "fresh"  # "fresh" | "stale" | "unknown"
     safety_score: int = Field(ge=0, le=100)
     risk_tier: RiskTier
     verdict: Verdict
     hard_block_reasons: list[str] = Field(default_factory=list)
     flags: list[RiskFlag] = Field(default_factory=list)
     insider_dumpers: list[InsiderDumper] = Field(default_factory=list)
+    top_traders_sampled: int = 0
     metrics: ForensicMetrics
     ohlcv_1m: list[OHLCVCandle] = Field(default_factory=list)
     holders_7d: list[HolderPoint] = Field(default_factory=list)
@@ -131,6 +140,7 @@ class ForensicDossier(BaseModel):
     data_missing_sources: list[str] = Field(default_factory=list)
     data_stale_sources: list[str] = Field(default_factory=list)
     data_freshness_seconds: float | None = None
+    clock_skew_detected: bool = False
     scoring_methodology_note: str = (
         "Rule-based deterministic score starting at 100 minus explicit penalties. "
         "Passing these checks does not prove a token is risk-free."
@@ -172,6 +182,9 @@ class ForensicsEngine:
         missing_set = set(missing_list)
         stale_sources: list[str] = []
         max_age_seconds: float | None = None
+        oldest_fetched_at: datetime | None = None
+        clock_skew_detected = False
+        freshness_status = "fresh"
 
         # 0. Emergency Kill Switch
         if policy.kill_switch_active:
@@ -249,17 +262,43 @@ class ForensicsEngine:
             )
             score -= 6
 
+        if receipts is not None and len(receipts) == 0:
+            freshness_status = "unknown"
+            flags.append(
+                RiskFlag(
+                    code="DATA_FRESHNESS_UNKNOWN",
+                    severity=RiskTier.HIGH,
+                    title="Market Data Freshness Unknown",
+                    detail=(
+                        "No CoinGecko data receipt timestamps were available for this audit. "
+                        "Unknown freshness is not treated as fresh."
+                    ),
+                    penalty=18,
+                    observed_value="unknown",
+                    threshold_value=f"<= {policy.max_data_age_seconds}s",
+                )
+            )
+            score -= 18
+
         for rcpt in receipts or []:
             fetched = rcpt.fetched_at
             if fetched.tzinfo is None:
                 fetched = fetched.replace(tzinfo=timezone.utc)
-            age_s = max(0.0, (eval_now - fetched).total_seconds())
+            else:
+                fetched = fetched.astimezone(timezone.utc)
+            if oldest_fetched_at is None or fetched < oldest_fetched_at:
+                oldest_fetched_at = fetched
+            raw_age_s = (eval_now - fetched).total_seconds()
+            if raw_age_s < -5.0:
+                clock_skew_detected = True
+            age_s = max(0.0, raw_age_s)
             if max_age_seconds is None or age_s > max_age_seconds:
                 max_age_seconds = round(age_s, 1)
             if age_s > policy.max_data_age_seconds:
                 stale_sources.append(rcpt.endpoint)
 
         if stale_sources:
+            freshness_status = "stale"
             severely_stale = (max_age_seconds or 0.0) > (policy.max_data_age_seconds * 3)
             penalty = 30 if severely_stale else 16
             flags.append(
@@ -517,7 +556,7 @@ class ForensicsEngine:
                 hard_blocks.append("THIN_HOLDER_BASE")
             score -= 15
 
-        # 4. Zero-Cost Insider Dump Detector (Analyst+ /top_traders)
+        # 4. Unmatched Sell-Only Top-Trader Flow Detector (CoinGecko Analyst+ /top_traders)
         insider_dumpers: list[InsiderDumper] = []
         for trader in top_traders:
             if trader.is_zero_cost_dumper:
@@ -537,20 +576,39 @@ class ForensicsEngine:
         smart_money_pnl = round(
             sum(t.realized_pnl_usd for t in top_traders if not t.is_zero_cost_dumper), 2
         )
-        dump_to_liq_pct = round((zero_cost_dump_total / liq) * 100.0, 2) if liq > 0 else 100.0
-        is_material_dump = (liq < 10_000_000.0) or (dump_to_liq_pct >= 2.0)
+        dump_to_liq_pct = round((zero_cost_dump_total / liq) * 100.0, 2) if liq > 0 else None
+        is_material_dump = (liq < 10_000_000.0) or (
+            dump_to_liq_pct is not None and dump_to_liq_pct >= 2.0
+        )
+        trader_sample_n = len(top_traders)
+        ratio_clause = (
+            f"{dump_to_liq_pct:.1f}% of ${liq:,.2f} pool reserve "
+            f"(${zero_cost_dump_total:,.2f} / ${liq:,.2f})"
+            if dump_to_liq_pct is not None
+            else "pool reserve is $0 so ratio to liquidity cannot be computed"
+        )
+        dump_scope_note = (
+            f"Source: CoinGecko /top_traders (top {trader_sample_n} indexed traders on Solana). "
+            "'No recorded DEX buys' means total_buy_count=0 and total_buy_usd<=$1 in this indexed dataset; "
+            "it does not prove wallets never purchased tokens off-DEX, on a CEX, or via another wallet/airdrop."
+        )
 
-        if zero_cost_dump_total >= policy.max_zero_cost_dump_usd and is_material_dump:
+        if (
+            "top_traders" not in missing_set
+            and zero_cost_dump_total >= policy.max_zero_cost_dump_usd
+            and is_material_dump
+        ):
             flags.append(
                 RiskFlag(
                     code="ZERO_COST_INSIDER_DUMP",
                     severity=RiskTier.CRITICAL,
-                    title="Zero-Cost Insider / Dev Dumping Detected",
+                    title="Heavy Sell-Only Top-Trader Flow (No Indexed DEX Buys)",
                     detail=(
-                        f"{len(insider_dumpers)} wallet(s) sold ${zero_cost_dump_total:,.2f} "
-                        f"({dump_to_liq_pct:.1f}% of pool liquidity) with ZERO onchain buys "
-                        f"(policy max ${policy.max_zero_cost_dump_usd:,.2f})."
+                        f"{len(insider_dumpers)} of {trader_sample_n} indexed top trader(s) sold "
+                        f"${zero_cost_dump_total:,.2f} ({ratio_clause}) with no DEX buys recorded "
+                        f"in CoinGecko /top_traders (policy limit ${policy.max_zero_cost_dump_usd:,.2f})."
                     ),
+                    scope_note=dump_scope_note,
                     penalty=28,
                     hard_block=True,
                     observed_value=zero_cost_dump_total,
@@ -559,16 +617,18 @@ class ForensicsEngine:
             )
             hard_blocks.append("ZERO_COST_INSIDER_DUMP")
             score -= 28
-        elif insider_dumpers and is_material_dump:
+        elif "top_traders" not in missing_set and insider_dumpers and is_material_dump:
             flags.append(
                 RiskFlag(
                     code="ZERO_COST_SELLERS_PRESENT",
                     severity=RiskTier.MEDIUM,
-                    title="Zero-Cost Sellers Observed",
+                    title="Sell-Only Top-Trader Activity Observed (Below Block Threshold)",
                     detail=(
-                        f"{len(insider_dumpers)} wallet(s) sold ${zero_cost_dump_total:,.2f} "
-                        "without prior DEX buys (possible airdrop/team allocation)."
+                        f"{len(insider_dumpers)} of {trader_sample_n} indexed top trader(s) sold "
+                        f"${zero_cost_dump_total:,.2f} ({ratio_clause}) with no DEX buys recorded "
+                        f"in CoinGecko /top_traders (policy block limit ${policy.max_zero_cost_dump_usd:,.2f})."
                     ),
+                    scope_note=dump_scope_note,
                     penalty=10,
                     observed_value=zero_cost_dump_total,
                     threshold_value=policy.max_zero_cost_dump_usd,
@@ -656,7 +716,13 @@ class ForensicsEngine:
 
         # Final Score, Tier & Verdict
         safety_score = max(0, min(100, int(round(score))))
-        has_uncertainty_warning = bool(missing_critical_forensics or stale_sources or mint_status == "unknown" or freeze_status == "unknown")
+        has_uncertainty_warning = bool(
+            missing_critical_forensics
+            or stale_sources
+            or freshness_status == "unknown"
+            or mint_status == "unknown"
+            or freeze_status == "unknown"
+        )
         if hard_blocks or safety_score < 45:
             risk_tier = RiskTier.CRITICAL if (hard_blocks or safety_score < 30) else RiskTier.HIGH
             verdict = Verdict.BLOCK
@@ -701,16 +767,20 @@ class ForensicsEngine:
             pool_address=pool.pool_address,
             symbol=token_info.symbol or pool.name.split("/")[0].strip(),
             name=token_info.name or pool.name,
+            decimals=token_info.decimals,
             image_url=token_info.image_url,
             dex=pool.dex,
             pair_name=pool.name,
             generated_at=eval_now,
+            data_oldest_fetched_at=oldest_fetched_at,
+            freshness_status=freshness_status,
             safety_score=safety_score,
             risk_tier=risk_tier,
             verdict=verdict,
             hard_block_reasons=hard_blocks,
             flags=flags,
             insider_dumpers=insider_dumpers,
+            top_traders_sampled=trader_sample_n,
             metrics=metrics,
             ohlcv_1m=ordered_ohlcv,
             holders_7d=ordered_holders,
@@ -723,6 +793,7 @@ class ForensicsEngine:
             data_missing_sources=missing_list,
             data_stale_sources=stale_sources,
             data_freshness_seconds=max_age_seconds,
+            clock_skew_detected=clock_skew_detected,
             receipts=receipts or [],
         )
         dossier.dossier_hash = self._hash_dossier(dossier)

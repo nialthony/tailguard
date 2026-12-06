@@ -99,6 +99,7 @@ class TailGuardScout:
         pool: PoolSnapshot,
         *,
         token_address_override: str | None = None,
+        pool_receipt: RawDataReceipt | None = None,
         user_prompt: str = "",
         trade_amount_usd: float = 100.0,
         slippage_bps: int = 100,
@@ -107,6 +108,8 @@ class TailGuardScout:
     ) -> ScoutReport:
         token_addr = token_address_override or pool.base_token_address
         receipts: list[RawDataReceipt] = []
+        if pool_receipt is not None:
+            receipts.append(pool_receipt)
         missing_sources: list[str] = []
 
         async def _safe(
@@ -217,7 +220,7 @@ class TailGuardScout:
         slippage_bps: int = 100,
         use_llm: bool = True,
     ) -> ScoutReport:
-        pools, _ = await self.cg.get_token_pools(token_address, page=1)
+        pools, pool_rcpt = await self.cg.get_token_pools(token_address, page=1)
         if not pools:
             raise ValueError(f"No Solana DEX pools found on CoinGecko for token {token_address}")
         # Prefer pools where the requested token IS the base token (prevents quote-side scam pools
@@ -229,6 +232,7 @@ class TailGuardScout:
         return await self.inspect_pool(
             best_pool,
             token_address_override=token_address,
+            pool_receipt=pool_rcpt,
             user_prompt=user_prompt,
             trade_amount_usd=trade_amount_usd,
             slippage_bps=slippage_bps,
@@ -237,24 +241,29 @@ class TailGuardScout:
 
     async def scan_solana_long_tail(self, limit: int = 6, use_llm: bool = False) -> list[ScoutReport]:
         """Autonomous scan across trending + newly launched Solana DEX pools."""
-        (trending, _), (new_pools, _), (rwas, _) = await asyncio.gather(
+        (trending, r_trending), (new_pools, r_new), (rwas, _) = await asyncio.gather(
             self.cg.get_trending_pools(page=1),
             self.cg.get_new_pools(page=1),
             self.cg.get_rwa_markets(per_page=15),
         )
 
         # Blend top trending + fresh new launches, deduplicated by base token
-        candidates: list[PoolSnapshot] = []
+        candidates: list[tuple[PoolSnapshot, RawDataReceipt]] = []
         seen_tokens: set[str] = set()
-        for pool in trending[: max(1, limit - 2)] + new_pools[:3]:
+        for pool, rcpt in [(p, r_trending) for p in trending[: max(1, limit - 2)]] + [
+            (p, r_new) for p in new_pools[:3]
+        ]:
             if pool.base_token_address and pool.base_token_address not in seen_tokens:
                 seen_tokens.add(pool.base_token_address)
-                candidates.append(pool)
+                candidates.append((pool, rcpt))
             if len(candidates) >= limit:
                 break
 
         reports = await asyncio.gather(
-            *[self.inspect_pool(p, use_llm=use_llm, rwas_cache=rwas) for p in candidates],
+            *[
+                self.inspect_pool(p, pool_receipt=rcpt, use_llm=use_llm, rwas_cache=rwas)
+                for p, rcpt in candidates
+            ],
             return_exceptions=True,
         )
         valid = [r for r in reports if isinstance(r, ScoutReport)]

@@ -269,6 +269,42 @@ def test_security_pubkey_path_traversal_policy_floors_and_headers() -> None:
     r_bad_tx = client.get("/api/v1/solana/tx/not-a-valid-signature")
     assert r_bad_tx.status_code == 400
 
+    # Slippage > 500 bps (5.0%) MUST be rejected across inspect, swap/prepare, policy PUT, and Blinks
+    r_slip_inspect = client.post(
+        "/api/v1/inspect/token",
+        json={"token_address": SAMPLE_MINT, "trade_amount_usd": 50, "slippage_bps": 600},
+    )
+    assert r_slip_inspect.status_code == 422
+
+    r_slip_swap = client.post(
+        "/api/v1/solana/swap/prepare",
+        json={"token_address": SAMPLE_MINT, "amount_usd": 50, "slippage_bps": 600, "side": "buy"},
+    )
+    assert r_slip_swap.status_code == 422
+
+    r_slip_blink = client.post(
+        f"/api/actions/tailguard/{SAMPLE_MINT}?mode=buy&amount_usd=25&slippage_bps=600",
+        json={"account": SAMPLE_OWNER},
+    )
+    assert r_slip_blink.status_code == 422
+
+    r_slip_policy = client.put(
+        "/api/v1/policy",
+        json={**PolicyThresholds().model_dump(), "max_slippage_bps": 800},
+    )
+    assert r_slip_policy.status_code in (400, 422)
+
+    # Zero or negative amount MUST be rejected
+    r_bad_amt = client.post(
+        "/api/v1/solana/swap/prepare",
+        json={"token_address": SAMPLE_MINT, "amount_usd": -10, "slippage_bps": 100, "side": "buy"},
+    )
+    assert r_bad_amt.status_code == 422
+
+    # /health exposes single-source-of-truth slippage and data age limits
+    assert r_health.json()["max_slippage_bps"] == 500
+    assert r_health.json()["max_data_age_seconds"] == 300
+
 
 @pytest.mark.asyncio
 async def test_telegram_bot_help_and_killswitch_commands() -> None:
@@ -354,3 +390,115 @@ async def test_inspect_token_address_prefers_base_pool_over_spoofed_quote_scam_p
     assert report.dossier.token_address == wsol
     assert report.dossier.pool_address == "RealSolUsdcPool"
     assert report.dossier.verdict == Verdict.ALLOW
+
+
+def test_blinks_enforces_block_server_side_and_omits_raw_enum_codes() -> None:
+    from datetime import datetime, timezone
+    from app.agent.policy_gate import PolicyDecision
+    from app.agent.scout import ScoutReport
+    from app.coingecko.schemas import RawDataReceipt, TopTraderSnapshot
+    from app.engine.grounding import GroundedBriefClaim, GroundingAuditResult
+    from app.engine.rwa_hedge import HedgeRecommendation
+    from app.main import app, scout
+
+    rcpt = RawDataReceipt(
+        endpoint="/onchain/test",
+        fetched_at=datetime.now(timezone.utc),
+        sha256_prefix="blink1234",
+        status_code=200,
+        latency_ms=10,
+    )
+    blocked_dossier = ForensicsEngine().evaluate(
+        pool=PoolSnapshot(
+            pool_address="RugPool111111111111111111111111111111111111",
+            name="RUG / SOL",
+            base_token_address=SAMPLE_MINT,
+            reserve_usd=40_000.0,
+        ),
+        token_info=TokenInfoSnapshot(
+            address=SAMPLE_MINT, symbol="RUG", name="Rug", holder_count=50, mint_authority="no", freeze_authority="no"
+        ),
+        top_holders=[],
+        top_traders=[
+            TopTraderSnapshot(
+                address="DumpWallet1",
+                total_buy_count=0,
+                total_buy_usd=0.0,
+                total_sell_count=12,
+                total_sell_usd=35_000.0,
+            )
+        ],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[rcpt],
+    )
+    assert blocked_dossier.verdict == Verdict.BLOCK
+
+    fake_report = ScoutReport(
+        dossier=blocked_dossier,
+        hedge=HedgeRecommendation(
+            should_hedge=True,
+            suggested_hedge_allocation_pct=100,
+            target_rwa_id="gold",
+            target_symbol="XAUT0",
+            target_name="Tokenized Gold",
+            target_solana_mint="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            target_price_usd=2600.0,
+            rationale="Rotate to RWA benchmark.",
+        ),
+        ai_brief=GroundedBriefClaim(
+            claimed_verdict=Verdict.BLOCK,
+            claimed_safety_score=blocked_dossier.safety_score,
+            claimed_liquidity_usd=40_000.0,
+            claimed_top10_non_lp_pct=0.0,
+            claimed_zero_cost_dump_usd=35_000.0,
+            summary="Blocked.",
+        ),
+        grounding_audit=GroundingAuditResult(
+            passed=True,
+            grounding_score=100,
+            hallucination_detected=False,
+            prompt_injection_detected=False,
+            enforced_verdict=Verdict.BLOCK,
+            corrected_summary="Blocked.",
+        ),
+        policy_preview=PolicyDecision(
+            approved=False,
+            decision="REJECTED",
+            action="BLOCK",
+            reasons=["FORENSICS_BLOCK"],
+            enforced_verdict=Verdict.BLOCK,
+            trade_amount_usd=25.0,
+            daily_spent_usd=0.0,
+            remaining_daily_cap_usd=2000.0,
+            kill_switch_active=False,
+            evaluated_at=datetime.now(timezone.utc),
+            decision_hash="deadbeef1234",
+        ),
+        model_used="deterministic-only",
+    )
+
+    orig_inspect = scout.inspect_token_address
+
+    async def _mock_inspect(*_args, **_kwargs):
+        return fake_report
+
+    scout.inspect_token_address = _mock_inspect  # type: ignore[method-assign]
+    try:
+        client = TestClient(app)
+        # GET Blink card MUST omit buy buttons and MUST NOT leak raw enum strings
+        r_get = client.get(f"/api/actions/tailguard/{SAMPLE_MINT}")
+        assert r_get.status_code == 200
+        body = r_get.json()
+        assert "ZERO_COST_INSIDER_DUMP" not in body["description"]
+        assert "LOW_LIQUIDITY" not in body["description"]
+        assert all("Buy" not in a["label"] for a in body["links"]["actions"])
+
+        # Direct crafted POST ?mode=buy MUST return HTTP 403 (cannot bypass UI!)
+        r_post = client.post(
+            f"/api/actions/tailguard/{SAMPLE_MINT}?mode=buy&amount_usd=25&slippage_bps=100",
+            json={"account": SAMPLE_OWNER},
+        )
+        assert r_post.status_code == 403
+    finally:
+        scout.inspect_token_address = orig_inspect  # type: ignore[method-assign]

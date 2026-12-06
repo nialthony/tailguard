@@ -453,3 +453,96 @@ def test_wrapped_sol_ephemeral_holder_count_does_not_false_block() -> None:
     assert "THIN_HOLDER_BASE" not in d_sol.hard_block_reasons
 
 
+def test_timestamp_timezone_clock_skew_and_missing_receipts_freshness() -> None:
+    engine = ForensicsEngine()
+    eval_now = datetime(2026, 12, 6, 12, 0, 0, tzinfo=timezone.utc)
+
+    # 1. Explicit empty receipts -> freshness_status == 'unknown' (not silently fresh)
+    d_unknown = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info(),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[],
+        now=eval_now,
+    )
+    assert d_unknown.freshness_status == "unknown"
+    assert d_unknown.data_freshness_seconds is None
+    assert d_unknown.verdict == Verdict.CAUTION
+    assert any(f.code == "DATA_FRESHNESS_UNKNOWN" for f in d_unknown.flags)
+
+    # 2. Future receipt timestamp (clock skew) -> clamped >= 0.0 (never negative)
+    future_rcpt = RawDataReceipt(
+        endpoint="/onchain/test",
+        fetched_at=eval_now + timedelta(seconds=90),
+        sha256_prefix="skew1234",
+        status_code=200,
+        latency_ms=15,
+    )
+    d_skew = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info(),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[future_rcpt],
+        now=eval_now,
+    )
+    assert d_skew.data_freshness_seconds == 0.0
+    assert d_skew.clock_skew_detected is True
+    assert d_skew.freshness_status == "fresh"
+
+    # 3. Non-UTC offset timezone receipt (UTC+7 matching 20s before eval_now) -> normalized accurately
+    tz_plus_7 = timezone(timedelta(hours=7))
+    offset_rcpt = RawDataReceipt(
+        endpoint="/onchain/test",
+        fetched_at=(eval_now - timedelta(seconds=20)).astimezone(tz_plus_7),
+        sha256_prefix="tz712345",
+        status_code=200,
+        latency_ms=12,
+    )
+    d_tz = engine.evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info(),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[offset_rcpt],
+        now=eval_now,
+    )
+    assert d_tz.data_freshness_seconds == 20.0
+    assert d_tz.freshness_status == "fresh"
+    assert d_tz.data_oldest_fetched_at == eval_now - timedelta(seconds=20)
+
+
+def test_sell_only_dump_finding_includes_scope_and_handles_zero_liquidity_denominator() -> None:
+    engine = ForensicsEngine()
+    traders = [
+        TopTraderSnapshot(
+            address="SellOnlyWallet1",
+            realized_pnl_usd=40_000.0,
+            total_buy_count=0,
+            total_sell_count=20,
+            total_buy_usd=0.0,
+            total_sell_usd=40_000.0,
+        )
+    ]
+    d_zero_liq = engine.evaluate(
+        pool=_clean_pool().model_copy(update={"reserve_usd": 0.0}),
+        token_info=_clean_info(),
+        top_holders=_clean_holders(),
+        top_traders=traders,
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    dump_flag = next(f for f in d_zero_liq.flags if f.code == "ZERO_COST_INSIDER_DUMP")
+    assert dump_flag.scope_note is not None
+    assert "CoinGecko /top_traders" in dump_flag.scope_note
+    assert "cannot be computed" in dump_flag.detail
+    assert "100.0%" not in dump_flag.detail
+
+

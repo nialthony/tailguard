@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.agent.policy_gate import PolicyDecision, PolicyGate, TradeProposal
 from app.config import settings
@@ -22,8 +23,10 @@ class JupiterQuote(BaseModel):
     output_mint: str
     in_amount: str
     out_amount: str
+    out_amount_ui: float | None = None
     price_impact_pct: float = 0.0
     slippage_bps: int = 100
+    quoted_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     route_labels: list[str] = []
     raw_quote: dict[str, Any] = {}
 
@@ -81,6 +84,7 @@ class JupiterRouter:
             out_amount=str(data.get("outAmount", "0")),
             price_impact_pct=round(impact * 100.0 if abs(impact) < 1 else impact, 4),
             slippage_bps=slippage_bps,
+            quoted_at=datetime.now(timezone.utc),
             route_labels=route_labels,
             raw_quote=data,
         )
@@ -155,6 +159,11 @@ class JupiterRouter:
                 amount_atomic=amount_atomic,
                 slippage_bps=slippage_bps,
             )
+            if output_mint_override is None and dossier.decimals >= 0:
+                try:
+                    quote.out_amount_ui = round(int(quote.out_amount) / (10**dossier.decimals), 6)
+                except (TypeError, ValueError, OverflowError):
+                    quote.out_amount_ui = None
         except Exception as exc:
             return GuardedSwapResult(
                 approved=True,

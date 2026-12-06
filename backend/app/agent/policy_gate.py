@@ -9,7 +9,12 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field
 
-from app.engine.forensics import ForensicDossier, PolicyThresholds, Verdict
+from app.engine.forensics import (
+    MAX_ALLOWED_SLIPPAGE_BPS,
+    ForensicDossier,
+    PolicyThresholds,
+    Verdict,
+)
 from app.engine.grounding import GroundingAuditResult
 
 
@@ -32,6 +37,7 @@ class PolicyDecision(BaseModel):
     enforced_verdict: Verdict
     trade_amount_usd: float
     slippage_bps: int = 100
+    max_slippage_bps: int = MAX_ALLOWED_SLIPPAGE_BPS
     daily_spent_usd: float
     remaining_daily_cap_usd: float
     kill_switch_active: bool
@@ -91,7 +97,17 @@ class PolicyGate:
         if self.policy.kill_switch_active:
             reasons.append("KILL_SWITCH_ACTIVE: Emergency policy kill-switch is engaged.")
 
-        # 2. Allow defensive hedge/sell unless kill switch is on, but strictly enforce buy guards
+        # 1b. Slippage limit applies to ALL swaps (buy and hedge), using single source of truth
+        max_slippage = min(self.policy.max_slippage_bps, MAX_ALLOWED_SLIPPAGE_BPS)
+        if proposal.slippage_bps <= 0:
+            reasons.append("INVALID_SLIPPAGE: Slippage tolerance must be at least 1 bps (0.01%).")
+        elif proposal.slippage_bps > max_slippage:
+            reasons.append(
+                f"SLIPPAGE_TOO_HIGH: {proposal.slippage_bps} bps ({proposal.slippage_bps / 100:.2f}%) "
+                f"exceeds policy maximum of {max_slippage} bps ({max_slippage / 100:.2f}%)."
+            )
+
+        # 2. Allow defensive hedge/sell unless kill switch or slippage fails, strictly enforce buy guards
         is_defensive = proposal.side.lower() in ("sell", "hedge")
 
         if not is_defensive:
@@ -99,10 +115,23 @@ class PolicyGate:
                 block_detail = ", ".join(dossier.hard_block_reasons) or f"safety_score={dossier.safety_score}"
                 reasons.append(f"FORENSICS_BLOCK: Token blocked by CoinGecko forensics ({block_detail}).")
             elif dossier.verdict == Verdict.CAUTION:
-                warn_codes = ", ".join(f.code for f in dossier.flags[:4]) or "elevated_risk"
+                warn_codes = ", ".join(f.title for f in dossier.flags[:4]) or "elevated risk"
                 warnings.append(
-                    f"CAUTION_CONFIRMATION_REQUIRED: Forensic checks raised warnings ({warn_codes}). "
+                    f"Confirmation required: forensic checks raised warnings ({warn_codes}). "
                     "Review findings and consider reducing trade size."
+                )
+
+            # Data freshness enforcement for buy entries
+            if dossier.freshness_status == "stale":
+                reasons.append(
+                    f"STALE_DATA_BLOCK: CoinGecko market data is stale "
+                    f"({dossier.data_freshness_seconds or 0:.0f}s old; policy max {self.policy.max_data_age_seconds}s). "
+                    "Refresh audit before executing."
+                )
+            elif dossier.freshness_status == "unknown":
+                reasons.append(
+                    "FRESHNESS_UNKNOWN_BLOCK: Source data timestamp is unknown. "
+                    "Fresh CoinGecko receipts are required before buy execution."
                 )
 
             if grounding is not None:
@@ -119,7 +148,7 @@ class PolicyGate:
                     )
                 elif grounding.hallucination_detected:
                     warnings.append(
-                        "GROUNDING_MISMATCH_WARNING: AI summary diverged from raw CoinGecko data; "
+                        "Grounding warning: AI summary diverged from raw CoinGecko data; "
                         "deterministic override summary enforced."
                     )
 
@@ -135,12 +164,6 @@ class PolicyGate:
                 reasons.append(
                     f"DAILY_CAP_EXCEEDED: ${spent:,.2f} spent + ${proposal.amount_usd:,.2f} exceeds "
                     f"daily cap ${self.policy.daily_spend_cap_usd:,.2f}."
-                )
-
-            # 5. Slippage sanity
-            if proposal.slippage_bps > 500:
-                reasons.append(
-                    f"SLIPPAGE_TOO_HIGH: {proposal.slippage_bps} bps exceeds policy 500 bps (5.0%) limit."
                 )
 
         approved = len(reasons) == 0
@@ -183,6 +206,7 @@ class PolicyGate:
             enforced_verdict=dossier.verdict,
             trade_amount_usd=round(proposal.amount_usd, 2) if math.isfinite(proposal.amount_usd) else 0.0,
             slippage_bps=proposal.slippage_bps,
+            max_slippage_bps=max_slippage,
             daily_spent_usd=spent,
             remaining_daily_cap_usd=remaining,
             kill_switch_active=self.policy.kill_switch_active,

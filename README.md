@@ -46,10 +46,10 @@ Most crypto trading agents wrap a language model around a spot-price endpoint an
 Open [tailguard-web.vercel.app](https://tailguard-web.vercel.app) and follow this sequence on the **Swap & Guard** tab:
 
 1. **Select a live Solana token/pool:** Pick any live trending Solana long-tail pool from the quick switcher or token picker, or click **`SOL (baseline)`** (or paste any Solana mint) to inspect live CoinGecko findings. Because data is live and default policy rules are strict (e.g. `35%` non-LP top-10 cap, `100` minimum reported holders), even major tokens can be flagged when CEX/DAO vaults or wrapped-SOL indexer counts trip a threshold.
-2. **Set trade size and slippage:** Enter a USDC amount (e.g., `$100`) and choose a max slippage (`0.5%`, `1.0%`, `3.0%`, or `6.0%` to verify PolicyGate's `5.0%` slippage cap).
-3. **Inspect CoinGecko data & per-factor findings:** Review the deterministic findings list (severity, observed value vs threshold, hard-block reason), click **`verify`** on the CoinGecko receipts counter to inspect exact endpoints, UTC timestamps, and SHA-256 prefixes, and note that missing or stale feeds are explicitly flagged rather than treated as passed.
-4. **Run AI explanation + Grounding Audit:** Click **`Run Gemini 3.5 audit`** (or open **`Custom prompt`** to test prompt injection). The panel distinguishes live Gemini 3.5 output from deterministic-only scans or fallback summaries and reports whether every numeric claim and verdict matched CoinGecko facts.
-5. **Verify PolicyGate & Quote Status:** Click the primary swap CTA. Blocked tokens or excessive slippage/size are rejected by `PolicyGate` before Jupiter is called (`NOT EXECUTED`). Allowed trades fetch a real Jupiter quote (`QUOTED ONLY`, never auto-executed on Mainnet).
+2. **Set trade size and slippage:** Enter a USDC amount (within the `$500` per-trade policy cap) and choose a max slippage (`0.5%`, `1.0%`, `2.0%`, `5.0%`, or custom `0.1%–5.0%`). Slippage above `5.0%` (`500 bps`) is rejected consistently in the UI, FastAPI request validation, `PolicyGate`, and Solana Blinks (`HTTP 422`).
+3. **Inspect CoinGecko data, freshness & per-factor findings:** Review the human-readable findings list (including dataset scope and denominator formula for sell-only top-trader flow), verify UTC timestamps and live data age (`Fresh`, `Stale > 5m`, or `Freshness unknown`), and click **`view`** on the receipts counter to inspect exact CoinGecko endpoints and SHA-256 prefixes.
+4. **Run AI explanation + Grounding Audit:** Click **`Run Gemini 3.5 audit`** (or open **`Custom prompt`** to test prompt injection). The panel distinguishes live Gemini 3.5 output from deterministic scans or fallback summaries and checks numeric claims against raw receipts.
+5. **Verify PolicyGate, Spot Reference vs Jupiter Quote:** Before quoting, any token estimate is explicitly labeled **`Spot reference only: not a Jupiter quote; execution output may differ`**. Blocked tokens disable swap execution and are rejected server-side before Jupiter is called (API, Solana Blinks `HTTP 403`, and Devnet Anchor `ForensicBlockEnforced`). Connected wallets on approved tokens fetch a real Jupiter quote (`QUOTED ONLY`, never auto-executed on Mainnet).
 6. **Optional Solana Devnet Onchain Proof:** Connect a Solana Devnet wallet (Phantom/Solflare/Backpack on desktop, or Mobile Wallet Adapter 2.0 on Android), click **`Build Solana Devnet receipt tx`**, sign on **Devnet**, and observe RPC confirmation status (`Submitted` -> `Confirmed` / `Failed` via `GET /api/v1/solana/tx/{sig}`).
 
 ---
@@ -154,12 +154,12 @@ TailGuard uses 12 verified CoinGecko Analyst+ endpoints plus live Code-Mode MCP 
 
 Internal security review notes, remediations (`TG-01` through `TG-05`), and Solana Devnet Anchor simulation logs are documented in [SECURITY_AUDIT.md](SECURITY_AUDIT.md) (this is an internal engineering log, not a third-party audit certification).
 
-TailGuard ships with **32 automated backend tests** verified on every push by [GitHub Actions CI](.github/workflows/ci.yml):
+TailGuard ships with **36 automated backend tests** verified on every push by [GitHub Actions CI](.github/workflows/ci.yml):
 
-- **`test_forensics_engine.py`** (12 tests): LP exclusion from non-LP top-10 concentration, mint/freeze/honeypot hard blocks, CoinGecko `"no"`/`"unknown"` authority parsing, mega-liquid outflow scaling, missing CoinGecko feeds (`DATA_UNAVAILABLE`), stale receipt enforcement (`STALE_MARKET_DATA`), zero/non-finite liquidity handling, anomalous trades, 1m volatility flags, and kill-switch override.
-- **`test_grounding_and_redteam.py`** (9 tests): grounded claim pass, hallucinated liquidity detection, verdict-tampering override, prompt-injection detection, `REQUIRE_CONFIRMATION` on `CAUTION` verdicts, invalid/non-finite trade amount rejection, per-trade and daily spend caps, slippage limits, defensive hedge exception, honest deterministic fallback when Gemini is unavailable, and all 3 simulated red-team scenarios.
+- **`test_forensics_engine.py`** (16 tests): LP exclusion, high-cap CEX/DAO custody vs long-tail whale differentiation, Wrapped SOL holder handling, mint/freeze/honeypot hard blocks, CoinGecko `"no"`/`"unknown"` authority parsing, missing CoinGecko feeds, stale receipts, timezone/clock-skew/unknown freshness, sell-only top-trader scope & zero-liquidity denominator handling, zero/non-finite liquidity, anomalous trades, 1m volatility, and kill-switch override.
+- **`test_grounding_and_redteam.py`** (10 tests): grounded claim pass, hallucinated liquidity detection, verdict-tampering override, prompt-injection detection, `REQUIRE_CONFIRMATION` on `CAUTION`, slippage boundary (`500 bps` pass vs `501 bps` reject on buy & hedge), stale/unknown freshness rejection, invalid amount rejection, spend caps, defensive hedge exception, honest Gemini-unavailable fallback, and all 3 simulated red-team scenarios.
 - **`test_rwa_hedge.py`** (1 test): RWA benchmark stability ranking and allocation scaling by risk tier.
-- **`test_solana_stack.py`** (7 tests): deterministic Anchor PDA/discriminator derivation, unsigned `solders` transaction serialization, Jupiter pre-quote refusal on blocked tokens, Jupiter upstream failure handling (`quote_unavailable` without fabricated output), strict Devnet x402 challenge + staleness/recipient/replay rejection, tx signature validation, path-traversal protection, policy safety floors, security headers, and Telegram kill-switch controls.
+- **`test_solana_stack.py`** (9 tests): deterministic Anchor PDA/discriminator derivation, unsigned `solders` tx serialization, quote-side spoofed-pool hijack resistance, Jupiter pre-quote refusal on blocked tokens, Jupiter upstream failure handling, strict Devnet x402 verification, cross-layer slippage/amount validation (`inspect`, `swap/prepare`, `policy`, `Blinks`), Blink BLOCK server-side `HTTP 403` + human labels, tx status validation, path-traversal protection, security headers, and Telegram kill-switch controls.
 
 ## Required Services, Environment Variables & Limitations
 
@@ -173,7 +173,9 @@ TailGuard ships with **32 automated backend tests** verified on every push by [G
 
 **Known Limitations:**
 - Passing TailGuard's deterministic checks does not guarantee a token is free of rug-pull, smart-contract, or market risk.
-- Anchor `PolicyConfig` / `AuditReceipt` PDAs and x402 verification operate on **Solana Devnet**; Jupiter `/quote` reads Mainnet Solana pools for preview only and never auto-executes Mainnet swaps.
+- Anchor `PolicyConfig` / `AuditReceipt` PDAs enforce `max_trade_usd`, `daily_spend_cap`, `min_liquidity`, `max_top10_bps`, `kill_switch`, and `verdict` on **Solana Devnet**; `max_slippage_bps` (`500 bps` / `5.0%`) and `max_data_age_seconds` (`300s`) are enforced offchain by `PolicyGate`, FastAPI request validation, Solana Blinks, and the UI (not stored inside the current Devnet Anchor `PolicyConfig` struct).
+- Jupiter `/quote` reads Mainnet Solana pools for preview only and never auto-executes Mainnet swaps.
+- Sell-only top-trader detection uses CoinGecko `/top_traders` (top 10 indexed traders); "no recorded DEX buys" reflects that dataset only and cannot prove tokens were never bought on a CEX or transferred from another wallet.
 - Offchain in-memory daily spend counters and x402 replay caches reset on serverless cold starts; persistent policy enforcement requires an initialized Devnet `PolicyConfig` PDA or external persistence.
 
 ---
@@ -217,7 +219,7 @@ uv sync --extra dev
 # Verify all 12 CoinGecko Analyst endpoints + Remote MCP live
 uv run python scripts/probe_coingecko.py
 
-# Run all 32 forensic, grounding, adversarial, and Solana tests
+# Run all 36 forensic, grounding, adversarial, and Solana tests
 uv run pytest -v
 
 # Start FastAPI server (http://localhost:8000)

@@ -274,3 +274,55 @@ async def test_reasoner_reports_deterministic_fallback_honestly_when_gemini_unav
     assert audit.passed is True
     assert claim.claimed_verdict == dossier.verdict
 
+
+def test_policy_gate_enforces_slippage_boundary_and_blocks_stale_or_unknown_freshness() -> None:
+    dossier = _make_clean_dossier()
+    gate = PolicyGate()
+
+    # Exact policy maximum 500 bps (5.0%) -> allowed
+    d_max = gate.evaluate_trade(
+        TradeProposal(
+            token_address=dossier.token_address, amount_usd=100.0, side="buy", slippage_bps=500
+        ),
+        dossier,
+    )
+    assert d_max.approved is True
+    assert d_max.max_slippage_bps == 500
+
+    # 501 bps (5.01%) -> rejected for BOTH buy and hedge
+    for side in ("buy", "hedge"):
+        d_over = gate.evaluate_trade(
+            TradeProposal(
+                token_address=dossier.token_address, amount_usd=100.0, side=side, slippage_bps=501
+            ),
+            dossier,
+        )
+        assert d_over.approved is False
+        assert any("SLIPPAGE_TOO_HIGH" in r for r in d_over.reasons)
+
+    # Stale dossier -> rejected by PolicyGate on buy
+    stale_dossier = dossier.model_copy(
+        update={"freshness_status": "stale", "data_freshness_seconds": 600.0}
+    )
+    d_stale = gate.evaluate_trade(
+        TradeProposal(
+            token_address=dossier.token_address, amount_usd=100.0, side="buy", slippage_bps=100
+        ),
+        stale_dossier,
+    )
+    assert d_stale.approved is False
+    assert any("STALE_DATA_BLOCK" in r for r in d_stale.reasons)
+
+    # Unknown freshness -> rejected by PolicyGate on buy
+    unk_dossier = dossier.model_copy(
+        update={"freshness_status": "unknown", "data_freshness_seconds": None}
+    )
+    d_unk = gate.evaluate_trade(
+        TradeProposal(
+            token_address=dossier.token_address, amount_usd=100.0, side="buy", slippage_bps=100
+        ),
+        unk_dossier,
+    )
+    assert d_unk.approved is False
+    assert any("FRESHNESS_UNKNOWN_BLOCK" in r for r in d_unk.reasons)
+
