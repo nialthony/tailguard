@@ -965,9 +965,7 @@ export const tailguardApi = {
       body: JSON.stringify({ active }),
     }),
   listRedTeamScenarios: () =>
-    apiFetch<{ count: number; mode: string; scenarios: RedTeamScenarioMeta[] }>(
-      "/api/v1/redteam/scenarios"
-    ),
+    apiFetch<RedTeamScenarioMeta[]>("/api/v1/redteam/scenarios"),
   simulateRedTeam: (scenario: string) =>
     apiFetch<AdversarialResult>("/api/v1/redteam/simulate", {
       method: "POST",

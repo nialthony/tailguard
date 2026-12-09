@@ -84,8 +84,8 @@ export function RedTeamTab() {
     tailguardApi
       .listRedTeamScenarios()
       .then((res) => {
-        if (active && Array.isArray(res.scenarios) && res.scenarios.length > 0) {
-          setScenarios(res.scenarios);
+        if (active && Array.isArray(res) && res.length > 0) {
+          setScenarios(res);
         }
       })
       .catch(() => {
