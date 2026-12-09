@@ -48,11 +48,11 @@ export function RedTeamTab() {
               SIMULATED TEST MODE (not live token data)
             </div>
             <h1 className="mt-2.5 text-xl font-semibold tracking-tight text-white">
-              Adversarial red-team harness
+              Security test lab (try to trick the AI)
             </h1>
             <p className="mt-1 max-w-2xl text-sm text-[#8E98AD]">
-              Run deterministic attack fixtures to verify how TailGuard handles prompt injection, fabricated CoinGecko figures, and spend-cap bypasses.
-              Live token audits remain separate on the Swap &amp; Guard tab.
+              Click any attack below to see how TailGuard stops scam prompts, fake numbers, and oversized trades even if the AI model is tricked.
+              Real live token checks stay separate on the Check &amp; Swap tab.
             </p>
           </div>
           <span className="font-data text-xs text-[#8E98AD]">

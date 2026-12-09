@@ -255,10 +255,10 @@ export function X402PolicyTab({ connectedWallet = "", onWalletConnected }: X402P
       {/* Left: Real Onchain x402 Solana Devnet Micropayments */}
       <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6 lg:col-span-7">
         <h1 className="text-xl font-semibold tracking-tight text-white">
-          Real onchain x402 Solana Devnet commerce
+          Pay-per-check API (x402 on Solana Devnet)
         </h1>
         <p className="mt-1 text-sm text-[#8E98AD]">
-          Strict HTTP 402 settlement verified directly on Solana Devnet RPC (no demo bypass). Every payment checks recipient balance delta, transaction freshness, and replay protection.
+          Lets other bots or apps pay $0.01 on Solana Devnet to unlock a verified safety report without an API key. Every payment is checked directly on Solana Devnet RPC.
         </p>
 
         <div className="mt-5">
