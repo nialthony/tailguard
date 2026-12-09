@@ -58,7 +58,7 @@ class TailGuardTelegramBot:
     def api_base(self) -> str:
         return f"https://api.telegram.org/bot{self.token}"
 
-    async def handle_command(self, text: str) -> str:
+    async def handle_command(self, text: str, chat_id: int | str | None = None) -> str:
         parts = text.strip().split()
         if not parts:
             return self._help_text()
@@ -122,6 +122,9 @@ class TailGuardTelegramBot:
             return "\n".join(lines)
 
         if cmd == "/killswitch":
+            allowed_chat = settings.telegram_chat_id.strip()
+            if allowed_chat and str(chat_id or "") != allowed_chat:
+                return "⛔ Unauthorized chat: `/killswitch` is restricted to the configured operator chat."
             arg = parts[1].lower() if len(parts) > 1 else ""
             if arg in ("on", "true", "1"):
                 self.scout.policy_gate.set_kill_switch(True)
@@ -170,7 +173,7 @@ class TailGuardTelegramBot:
                         text = msg.get("text") or ""
                         chat_id = (msg.get("chat") or {}).get("id")
                         if chat_id and text.startswith("/"):
-                            reply = await self.handle_command(text)
+                            reply = await self.handle_command(text, chat_id=chat_id)
                             await self.send_message(client, chat_id, reply)
                 except asyncio.CancelledError:
                     raise

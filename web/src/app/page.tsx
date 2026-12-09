@@ -13,9 +13,13 @@ import {
   SwapDownIcon,
   SwapNavIcon,
 } from "@/components/Icons";
+import { AutonomousAgentTab } from "@/components/AutonomousAgentTab";
+import { HistoricalTimelineCard } from "@/components/HistoricalTimelineCard";
+import { IntelligenceRadarTab } from "@/components/IntelligenceRadarTab";
+import { JudgeModeTab } from "@/components/JudgeModeTab";
 import { OnboardingTour, TOUR_STEPS } from "@/components/OnboardingTour";
 import { RedTeamTab } from "@/components/RedTeamTab";
-import { RwaWalletTab } from "@/components/RwaWalletTab";
+import { RiskSimulatorPanel } from "@/components/RiskSimulatorPanel";
 import { TokenAvatar } from "@/components/TokenAvatar";
 import { TokenPickerModal } from "@/components/TokenPickerModal";
 import { WalletConnectModal } from "@/components/WalletConnectModal";
@@ -45,7 +49,7 @@ import {
   solscanTxUrl,
 } from "@/lib/solanaWallet";
 
-type TabId = "swap" | "explore" | "redteam" | "x402";
+type TabId = "swap" | "explore" | "simulator" | "agent" | "judge" | "redteam" | "x402";
 
 declare global {
   interface Window {
@@ -86,6 +90,12 @@ const VERDICT_META: Record<
     chipClass: "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]",
     stripBorder: "border-[#F43F5E]/40",
     textClass: "text-[#FDA4AF]",
+  },
+  UNKNOWN: {
+    label: "UNKNOWN",
+    chipClass: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
+    stripBorder: "border-[#F59E0B]/40",
+    textClass: "text-[#FCD34D]",
   },
 };
 
@@ -586,6 +596,7 @@ export default function TailGuardApp() {
   const canSubmitBuy =
     Boolean(d) &&
     d?.verdict !== "BLOCK" &&
+    d?.verdict !== "UNKNOWN" &&
     Boolean(walletAddr) &&
     !amountError &&
     !slippageError &&
@@ -631,10 +642,13 @@ export default function TailGuardApp() {
             <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
               {(
                 [
-                  ["swap", "Check & Swap"],
-                  ["explore", "Explore"],
-                  ["redteam", "Security Test"],
-                  ["x402", "Rules & API"],
+                  ["swap", "Investigate"],
+                  ["explore", "Radar"],
+                  ["simulator", "Simulator"],
+                  ["agent", "Agent & Logs"],
+                  ["judge", "Judge Mode"],
+                  ["redteam", "Red-Team"],
+                  ["x402", "Solana & API"],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -655,8 +669,21 @@ export default function TailGuardApp() {
             </nav>
           </div>
 
-          {/* Right: How it works + Emergency Stop + Wallet Connect / Account Menu */}
+          {/* Right: Judge Mode shortcut + How it works + Emergency Stop + Wallet Connect */}
           <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => setTab("judge")}
+              className={`min-h-[40px] rounded-xl border px-2.5 py-1.5 font-data text-xs font-semibold transition sm:px-3 ${
+                tab === "judge"
+                  ? "border-[#14F195] bg-[#0F2A21] text-[#14F195]"
+                  : "border-[#14F195]/35 bg-[#0F2A21]/60 text-[#14F195] hover:border-[#14F195]"
+              }`}
+            >
+              <span className="sm:hidden">60s</span>
+              <span className="hidden sm:inline">Judge 60s</span>
+            </button>
+
             <button
               type="button"
               onClick={openTour}
@@ -755,17 +782,27 @@ export default function TailGuardApp() {
         )}
 
         {tab === "explore" && (
-          <RwaWalletTab
-            feed={feed}
-            loadingFeed={loadingFeed}
-            onRefreshFeed={() => loadFeed(true)}
-            onSelectForSwap={(item) => {
+          <IntelligenceRadarTab
+            onSelectForInvestigation={(item) => {
               selectFeedReport(item);
               setTab("swap");
             }}
           />
         )}
 
+        {tab === "simulator" && (
+          <RiskSimulatorPanel
+            defaultMint={selected?.dossier.token_address}
+            connectedWallet={walletAddr}
+          />
+        )}
+        {tab === "agent" && (
+          <AutonomousAgentTab
+            defaultMint={selected?.dossier.token_address}
+            connectedWallet={walletAddr}
+          />
+        )}
+        {tab === "judge" && <JudgeModeTab />}
         {tab === "redteam" && <RedTeamTab />}
         {tab === "x402" && (
           <X402PolicyTab
@@ -779,21 +816,24 @@ export default function TailGuardApp() {
 
         {tab === "swap" && (
           <div className="mx-auto w-full max-w-6xl min-w-0 space-y-5">
-            {/* Simple Plain-English Intro + 3-Step Flow */}
+            {/* Locked AI Agents Track Positioning Banner */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#202738] bg-[#121620] px-4 py-3.5">
               <div className="min-w-0">
                 <h1 className="text-sm font-semibold text-white sm:text-base">
-                  Check Solana tokens for scam &amp; rug-pull risks before you swap
+                  TailGuard: Evidence-grounded risk intelligence and policy enforcement for autonomous Solana agents.
                 </h1>
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#8E98AD]">
+                <p className="mt-1 text-xs text-[#CBD5E1]">
+                  Discover long-tail assets. Investigate on-chain evidence. Enforce policy before transactions.
+                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#8E98AD]">
                   <span>
-                    <strong className="text-[#14F195]">1.</strong> Pick a token
+                    <strong className="text-[#14F195]">1.</strong> Pick or discover a Solana token
                   </span>
                   <span>
-                    <strong className="text-[#14F195]">2.</strong> Read plain-English check
+                    <strong className="text-[#14F195]">2.</strong> Inspect CoinGecko + Solana RPC evidence
                   </span>
                   <span>
-                    <strong className="text-[#14F195]">3.</strong> Blocked if risky, or connect wallet to quote
+                    <strong className="text-[#14F195]">3.</strong> Deterministic PolicyGate enforces ALLOW, WARN, BLOCK, or UNKNOWN
                   </span>
                 </div>
               </div>
@@ -1116,47 +1156,49 @@ export default function TailGuardApp() {
                     >
                       Select a Solana token
                     </button>
-                  ) : d.verdict === "BLOCK" ? (
+                  ) : d.verdict === "BLOCK" || d.verdict === "UNKNOWN" ? (
                     <>
                       <button
                         type="button"
                         disabled
                         className="min-h-[52px] w-full cursor-not-allowed rounded-2xl border border-[#F43F5E]/30 bg-[#2A1219]/70 px-4 py-3 text-sm font-semibold text-[#FDA4AF]/80"
                       >
-                        Swap blocked by PolicyGate ({d.symbol})
+                        {d.verdict === "UNKNOWN"
+                          ? `Swap paused: risk UNKNOWN (${d.symbol})`
+                          : `Swap blocked by PolicyGate (${d.symbol})`}
                       </button>
 
-                      {/* Explicit BLOCK Enforcement Summary */}
+                      {/* Explicit BLOCK / UNKNOWN Enforcement Summary */}
                       <div className="rounded-2xl border border-[#F43F5E]/35 bg-[#2A1219]/50 p-3 text-xs text-[#FDA4AF]">
                         <div className="font-semibold">
-                          PolicyGate decision: BLOCK (not sent to Jupiter)
+                          PolicyGate decision: {d.verdict === "UNKNOWN" ? "BLOCK (fail-closed on UNKNOWN)" : "BLOCK (not sent to Jupiter)"}
                         </div>
                         <p className="mt-1 text-[11px] leading-relaxed text-[#CBD5E1]">
-                          Buy execution is rejected at UI, backend API, Solana Blinks (HTTP 403), and Solana Devnet Anchor PolicyGuard.
+                          {d.verdict === "UNKNOWN"
+                            ? "Missing, stale, or contradictory data is never treated as safe. Refresh evidence before preparing a swap."
+                            : "Buy execution is rejected at UI, backend API, Solana Blinks (HTTP 403), and Solana Devnet Anchor PolicyGuard."}
                           {blockingFlags.length > 0 && (
                             <> Triggered by: {blockingFlags.map((f) => f.title).join("; ")}.</>
                           )}
                         </p>
                       </div>
 
-                      {!health?.kill_switch_active && (
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => handleSwapOrHedge("hedge")}
-                          disabled={!canSubmitHedge}
-                          className={`min-h-[48px] w-full rounded-2xl px-4 py-3 text-sm font-bold transition ${
-                            !canSubmitHedge
-                              ? "cursor-not-allowed border border-[#262E42] bg-[#1B2130] text-[#64748B]"
-                              : "bg-[#14F195] text-[#08090D] hover:bg-[#2BF5A1] disabled:opacity-50"
-                          }`}
+                          onClick={() => setTab("agent")}
+                          className="min-h-[40px] rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-2 text-xs font-semibold text-[#CBD5E1] transition hover:border-[#14F195] hover:text-[#14F195]"
                         >
-                          {!walletAddr
-                            ? `Connect wallet to quote ${selected.hedge.target_symbol} hedge`
-                            : actionBusy === "hedge"
-                            ? "Fetching Jupiter hedge quote..."
-                            : `Quote Defensive Hedge ($${numericAmount} to ${selected.hedge.target_symbol})`}
+                          Run 10-Stage Agent
                         </button>
-                      )}
+                        <button
+                          type="button"
+                          onClick={() => setTab("simulator")}
+                          className="min-h-[40px] rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-2 text-xs font-semibold text-[#CBD5E1] transition hover:border-[#2E374E] hover:text-white"
+                        >
+                          Open Risk Simulator
+                        </button>
+                      </div>
                     </>
                   ) : (
                     <>
@@ -1184,26 +1226,37 @@ export default function TailGuardApp() {
                           ? `Confirm & Review Swap ($${numericAmount} to ${d.symbol})`
                           : `Review Guarded Swap ($${numericAmount} to ${d.symbol})`}
                       </button>
+                    </>
+                  )}
 
-                      {!health?.kill_switch_active && (
+                  {/* Isolated Secondary RWA Benchmark Quote Tool (non-primary per AI Agents Track scope) */}
+                  {d && !health?.kill_switch_active && selected?.hedge && (
+                    <details className="rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-2 text-[11px] text-[#8E98AD]">
+                      <summary className="cursor-pointer select-none font-medium text-[#8E98AD] hover:text-[#CBD5E1]">
+                        Secondary tool: optional defensive RWA benchmark quote ({selected.hedge.target_symbol})
+                      </summary>
+                      <div className="mt-2 space-y-2 border-t border-[#202738] pt-2">
+                        <p className="text-[11px] leading-relaxed text-[#8E98AD]">
+                          Recommendation only (not auto-executed). Fetches a read-only Jupiter quote preview to {selected.hedge.target_symbol}.
+                        </p>
                         <button
                           type="button"
                           onClick={() => handleSwapOrHedge("hedge")}
                           disabled={!canSubmitHedge}
-                          className={`min-h-[44px] w-full rounded-2xl border px-4 py-2.5 text-xs font-semibold transition ${
+                          className={`min-h-[38px] w-full rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                             !canSubmitHedge
                               ? "cursor-not-allowed border-[#202738] bg-[#141824] text-[#64748B]"
-                              : "border-[#202738] bg-[#0C0F17] text-[#CBD5E1] hover:border-[#2E374E] hover:text-white disabled:opacity-50"
+                              : "border-[#202738] bg-[#121620] text-[#CBD5E1] hover:border-[#2E374E] hover:text-white disabled:opacity-50"
                           }`}
                         >
                           {!walletAddr
-                            ? "Connect wallet to quote hedge"
+                            ? "Connect wallet to preview RWA benchmark quote"
                             : actionBusy === "hedge"
-                            ? "Fetching hedge quote..."
-                            : `Quote Hedge to ${selected.hedge.target_symbol} (${selected.hedge.suggested_hedge_allocation_pct}%)`}
+                            ? "Fetching Jupiter quote..."
+                            : `Preview ${selected.hedge.target_symbol} Quote ($${numericAmount})`}
                         </button>
-                      )}
-                    </>
+                      </div>
+                    </details>
                   )}
                 </div>
 
@@ -1560,55 +1613,156 @@ export default function TailGuardApp() {
                       </div>
                     )}
 
-                    {/* Per-Factor Findings (Only shown when flags exist, keeping green tokens ultra-clean!) */}
+                    {/* Separated Deterministic Risk Assessment Dimensions (Phase 2) */}
+                    {d.assessment && (
+                      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                        <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-2.5">
+                          <div className="text-[10px] text-[#8E98AD]">Severity</div>
+                          <div
+                            className={`mt-1 font-data text-xs font-semibold ${
+                              d.assessment.severity === "CRITICAL" || d.assessment.severity === "HIGH"
+                                ? "text-[#FDA4AF]"
+                                : d.assessment.severity === "MEDIUM"
+                                ? "text-[#FCD34D]"
+                                : "text-[#14F195]"
+                            }`}
+                          >
+                            {d.assessment.severity}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-2.5">
+                          <div className="text-[10px] text-[#8E98AD]">Evidence Coverage</div>
+                          <div className="mt-1 font-data text-xs font-semibold text-white">
+                            {Math.round(d.assessment.evidence_coverage * 100)}%
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-2.5">
+                          <div className="text-[10px] text-[#8E98AD]">Confidence</div>
+                          <div
+                            className={`mt-1 font-data text-xs font-semibold ${
+                              d.assessment.confidence === "HIGH"
+                                ? "text-[#14F195]"
+                                : d.assessment.confidence === "MEDIUM"
+                                ? "text-[#CBD5E1]"
+                                : "text-[#FCD34D]"
+                            }`}
+                          >
+                            {d.assessment.confidence}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-2.5">
+                          <div className="text-[10px] text-[#8E98AD]">Data Freshness</div>
+                          <div
+                            className={`mt-1 font-data text-xs font-semibold ${
+                              derivedFreshness === "fresh" ? "text-[#14F195]" : "text-[#FCD34D]"
+                            }`}
+                          >
+                            {derivedFreshness.toUpperCase()}
+                          </div>
+                        </div>
+                        <div className="col-span-2 rounded-xl border border-[#202738] bg-[#0C0F17] p-2.5 sm:col-span-1">
+                          <div className="text-[10px] text-[#8E98AD]">Solana Program</div>
+                          <div
+                            className={`mt-1 font-data text-xs font-semibold ${
+                              d.onchain_security?.is_token_2022
+                                ? "text-[#FCD34D]"
+                                : d.onchain_security?.rpc_verified
+                                ? "text-[#14F195]"
+                                : "text-[#8E98AD]"
+                            }`}
+                          >
+                            {d.onchain_security?.rpc_verified
+                              ? d.onchain_security.is_token_2022
+                                ? `Token-2022 (${d.onchain_security.extensions.length} ext)`
+                                : "SPL Token"
+                              : "RPC unverified"}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Per-Factor Findings (3-Way Categorized: Observed Risk / Warning / Unknown) */}
                     {d.flags.length > 0 && (
                       <div className="mt-4 rounded-2xl border border-[#202738] bg-[#0C0F17] p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="text-xs font-semibold text-white">
-                            Why this result? ({d.flags.length} check{d.flags.length === 1 ? "" : "s"} flagged)
+                            Why this result? ({d.flags.length} finding{d.flags.length === 1 ? "" : "s"})
                           </h3>
-                          <span className="font-data text-[11px] text-[#8E98AD]">
-                            Checks do not guarantee zero risk
-                          </span>
+                          {d.assessment && (
+                            <div className="flex flex-wrap items-center gap-1.5 font-data text-[10px]">
+                              <span className="rounded bg-[#2A1219] px-1.5 py-0.5 text-[#FDA4AF]">
+                                {d.assessment.observed_risk_count} Observed Risk
+                              </span>
+                              <span className="rounded bg-[#271E0F] px-1.5 py-0.5 text-[#FCD34D]">
+                                {d.assessment.warning_count} Warning
+                              </span>
+                              <span className="rounded bg-[#202738] px-1.5 py-0.5 text-[#CBD5E1]">
+                                {d.assessment.unknown_count} Unknown
+                              </span>
+                            </div>
+                          )}
                         </div>
 
                         <div className="mt-3 space-y-2">
-                          {d.flags.map((flag, idx) => (
-                            <div
-                              key={`${flag.code}-${idx}`}
-                              className={`rounded-xl border px-3 py-2.5 text-xs ${
-                                flag.hard_block
-                                  ? "border-[#F43F5E]/35 bg-[#2A1219]/60"
-                                  : "border-[#202738] bg-[#121620]"
-                              }`}
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span
-                                    className={`rounded px-1.5 py-0.5 font-data text-[10px] font-semibold ${
-                                      flag.severity === "CRITICAL"
-                                        ? "bg-[#F43F5E]/20 text-[#FDA4AF]"
-                                        : flag.severity === "HIGH"
-                                        ? "bg-[#F59E0B]/20 text-[#FCD34D]"
-                                        : "bg-[#202738] text-[#CBD5E1]"
-                                    }`}
-                                  >
-                                    {flag.severity}
+                          {d.flags.map((flag, idx) => {
+                            const catLabel =
+                              flag.category === "OBSERVED_RISK"
+                                ? "OBSERVED RISK"
+                                : flag.category === "UNKNOWN"
+                                ? "UNKNOWN"
+                                : "WARNING";
+                            const catClass =
+                              flag.category === "OBSERVED_RISK"
+                                ? "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]"
+                                : flag.category === "UNKNOWN"
+                                ? "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]"
+                                : "border-[#2E374E] bg-[#161C29] text-[#CBD5E1]";
+                            return (
+                              <div
+                                key={`${flag.code}-${idx}`}
+                                className={`rounded-xl border px-3 py-2.5 text-xs ${
+                                  flag.hard_block
+                                    ? "border-[#F43F5E]/35 bg-[#2A1219]/60"
+                                    : "border-[#202738] bg-[#121620]"
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className={`rounded border px-1.5 py-0.5 font-data text-[10px] font-semibold ${catClass}`}>
+                                      {catLabel}
+                                    </span>
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 font-data text-[10px] font-semibold ${
+                                        flag.severity === "CRITICAL"
+                                          ? "bg-[#F43F5E]/20 text-[#FDA4AF]"
+                                          : flag.severity === "HIGH"
+                                          ? "bg-[#F59E0B]/20 text-[#FCD34D]"
+                                          : "bg-[#202738] text-[#CBD5E1]"
+                                      }`}
+                                    >
+                                      {flag.severity}
+                                    </span>
+                                    <span className="font-semibold text-white">{flag.title}</span>
+                                  </div>
+                                  <span className="font-data text-[11px] text-[#8E98AD]">
+                                    {flag.hard_block ? "BLOCKS SWAP" : `-${flag.penalty} pts`}
                                   </span>
-                                  <span className="font-semibold text-white">{flag.title}</span>
                                 </div>
-                                <span className="font-data text-[11px] text-[#8E98AD]">
-                                  {flag.hard_block ? "BLOCKS SWAP" : `-${flag.penalty} pts`}
-                                </span>
+                                <p className="mt-1 text-[#CBD5E1]">{flag.detail}</p>
+                                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-data text-[10px] text-[#8E98AD]">
+                                  <span>Rule: {flag.code}</span>
+                                  {flag.data_source && <span>Source: {flag.data_source}</span>}
+                                  {flag.observed_at && <span>Observed: {fmtTimestamp(flag.observed_at)}</span>}
+                                  {flag.evidence_ref && <span>Ref: {flag.evidence_ref}</span>}
+                                </div>
+                                {flag.scope_note && (
+                                  <p className="mt-1.5 border-t border-[#202738]/80 pt-1.5 text-[11px] leading-relaxed text-[#8E98AD]">
+                                    {flag.scope_note}
+                                  </p>
+                                )}
                               </div>
-                              <p className="mt-1 text-[#CBD5E1]">{flag.detail}</p>
-                              {flag.scope_note && (
-                                <p className="mt-1.5 border-t border-[#202738]/80 pt-1.5 text-[11px] leading-relaxed text-[#8E98AD]">
-                                  {flag.scope_note}
-                                </p>
-                              )}
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -2015,6 +2169,15 @@ export default function TailGuardApp() {
                       )}
                     </div>
                   </div>
+
+                  {/* Phase 6: Historical Forensics & Risk Timeline (real SQLite snapshots only) */}
+                  <HistoricalTimelineCard
+                    tokenAddress={d.token_address}
+                    symbol={d.symbol}
+                    dossierHash={d.dossier_hash}
+                    onCaptureLiveSnapshot={() => runDeepInspect(d.token_address, false)}
+                    capturing={inspecting}
+                  />
                 </>
               )}
             </section>
@@ -2044,12 +2207,14 @@ export default function TailGuardApp() {
         aria-label="Mobile bottom navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-[#202738] bg-[#08090D] pb-[env(safe-area-inset-bottom)] md:hidden"
       >
-        <div className="grid grid-cols-4">
+        <div className="grid grid-cols-6">
           {(
             [
               ["swap", "Check", SwapNavIcon],
-              ["explore", "Explore", ExploreNavIcon],
-              ["redteam", "Security", RedTeamNavIcon],
+              ["explore", "Radar", ExploreNavIcon],
+              ["simulator", "Sim", SwapNavIcon],
+              ["agent", "Agent", ExploreNavIcon],
+              ["redteam", "Lab", RedTeamNavIcon],
               ["x402", "Rules", PolicyNavIcon],
             ] as const
           ).map(([id, label, Icon]) => {

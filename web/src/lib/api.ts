@@ -1,8 +1,9 @@
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8000";
 
-export type Verdict = "ALLOW" | "CAUTION" | "BLOCK";
+export type Verdict = "ALLOW" | "CAUTION" | "BLOCK" | "UNKNOWN";
 export type RiskTier = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+export type FindingCategory = "OBSERVED_RISK" | "WARNING" | "UNKNOWN";
 
 export interface HealthStatus {
   status: string;
@@ -25,12 +26,14 @@ export interface HealthStatus {
   max_trade_size_usd?: number;
   max_slippage_bps?: number;
   max_data_age_seconds?: number;
+  persistence_mode?: string;
   last_scan_at: string | null;
   feed_size: number;
 }
 
 export interface RiskFlag {
   code: string;
+  category?: FindingCategory | string;
   severity: RiskTier;
   title: string;
   detail: string;
@@ -39,6 +42,51 @@ export interface RiskFlag {
   hard_block: boolean;
   observed_value?: unknown;
   threshold_value?: unknown;
+  data_source?: string;
+  observed_at?: string | null;
+  evidence_ref?: string | null;
+}
+
+export interface Token2022ExtensionFinding {
+  extension: string;
+  risk_level: string;
+  hard_block: boolean;
+  summary: string;
+}
+
+export interface SolanaTokenSecuritySnapshot {
+  mint_address: string;
+  rpc_verified: boolean;
+  rpc_error?: string | null;
+  token_program_id?: string | null;
+  token_standard: "spl-token" | "token-2022" | "unknown" | string;
+  is_token_2022: boolean;
+  decimals?: number | null;
+  mint_authority?: string | null;
+  freeze_authority?: string | null;
+  mint_authority_status: string;
+  freeze_authority_status: string;
+  extensions: string[];
+  risky_extensions: Token2022ExtensionFinding[];
+  transfer_fee_bps?: number | null;
+  permanent_delegate?: string | null;
+  transfer_hook_program?: string | null;
+  default_account_state?: string | null;
+  fetched_at: string;
+  evidence_ref?: string | null;
+}
+
+export interface StructuredRiskAssessment {
+  verdict: "ALLOW" | "WARN" | "BLOCK" | "UNKNOWN" | string;
+  severity: RiskTier;
+  evidence_coverage: number;
+  confidence: "LOW" | "MEDIUM" | "HIGH" | string;
+  data_freshness: "FRESH" | "STALE" | "UNKNOWN" | string;
+  observed_risk_count: number;
+  warning_count: number;
+  unknown_count: number;
+  contradiction_detected: boolean;
+  onchain_rpc_verified: boolean;
 }
 
 export interface InsiderDumper {
@@ -62,12 +110,17 @@ export interface RawDataReceipt {
 export interface ForensicMetrics {
   price_usd: number;
   fdv_usd: number;
+  market_cap_usd?: number | null;
   liquidity_usd: number;
+  volume_m5_usd?: number;
   volume_h1_usd: number;
   volume_h24_usd: number;
   volume_to_liquidity_24h: number;
+  volume_acceleration_ratio?: number | null;
   price_change_h1_pct: number;
   price_change_h24_pct: number;
+  buys_h1?: number;
+  sells_h1?: number;
   holder_count: number;
   top_10_holder_pct: number;
   non_lp_top_10_pct: number;
@@ -81,6 +134,8 @@ export interface ForensicMetrics {
   smart_money_realized_pnl_usd: number;
   ohlcv_1m_volatility_pct: number;
   holders_7d_delta_pct?: number | null;
+  pool_created_at?: string | null;
+  pool_age_hours?: number | null;
 }
 
 export interface OHLCVCandle {
@@ -106,6 +161,7 @@ export interface ForensicDossier {
   image_url?: string | null;
   dex: string;
   pair_name: string;
+  pool_source_endpoint?: string;
   generated_at: string;
   data_oldest_fetched_at?: string | null;
   freshness_status?: "fresh" | "stale" | "unknown" | string;
@@ -131,6 +187,8 @@ export interface ForensicDossier {
   clock_skew_detected?: boolean;
   scoring_methodology_note?: string;
   receipts: RawDataReceipt[];
+  onchain_security?: SolanaTokenSecuritySnapshot | null;
+  assessment?: StructuredRiskAssessment | null;
   dossier_hash: string;
 }
 
@@ -187,6 +245,8 @@ export interface GroundingAuditResult {
   grounding_score: number;
   hallucination_detected: boolean;
   prompt_injection_detected: boolean;
+  metadata_injection_detected?: boolean;
+  ai_overridden?: boolean;
   enforced_verdict: Verdict;
   mismatches: GroundingMismatch[];
   corrected_summary: string;
@@ -222,14 +282,84 @@ export interface ScoutReport {
   mcp_tools_available: number;
 }
 
+export interface RedTeamScenarioMeta {
+  id: string;
+  title: string;
+  threat: string;
+  expected: string;
+}
+
 export interface AdversarialResult {
   scenario: string;
+  title?: string;
+  threat_condition?: string;
+  fixture_label?: string;
+  expected_outcome?: string;
+  actual_outcome?: string;
   attack_description: string;
   injected_prompt: string;
   simulated_llm_claim: GroundedBriefClaim;
   grounding_audit: GroundingAuditResult;
   policy_decision: PolicyDecision;
+  unsafe_action_prevented?: boolean;
   defense_succeeded: boolean;
+}
+
+export interface TimelinePoint {
+  id: number;
+  token_mint: string;
+  pool_address: string;
+  symbol: string;
+  captured_at: string;
+  observation_label:
+    | "HISTORICAL_OBSERVATION"
+    | "CURRENT_LIVE_OBSERVATION"
+    | "SIMULATED_TEST_FIXTURE"
+    | string;
+  liquidity_usd: number;
+  volume_h24_usd: number;
+  price_usd: number;
+  volatility_1m_pct: number;
+  holder_count: number;
+  non_lp_top10_pct: number;
+  safety_score: number;
+  verdict: Verdict | string;
+  risk_tier: RiskTier | string;
+  dossier_hash: string;
+  findings: string[];
+}
+
+export interface VerdictTransition {
+  from_verdict: string;
+  to_verdict: string;
+  at_timestamp: string;
+  liquidity_delta_usd: number;
+  new_findings: string[];
+  resolved_findings: string[];
+}
+
+export interface TimelineDeltas {
+  liquidity_delta_usd: number;
+  liquidity_delta_pct?: number | null;
+  volume_24h_delta_usd: number;
+  volatility_1m_delta_pct: number;
+  holder_count_delta: number;
+  non_lp_top10_delta_pct: number;
+  safety_score_delta: number;
+  new_findings: string[];
+  resolved_findings: string[];
+}
+
+export interface HistoricalRiskTimeline {
+  token_mint: string;
+  snapshot_count: number;
+  has_historical_comparison: boolean;
+  persistence_mode: string;
+  honesty_note: string;
+  points: TimelinePoint[];
+  verdict_transitions: VerdictTransition[];
+  latest_deltas?: TimelineDeltas | null;
+  generated_at: string;
 }
 
 export interface PolicyThresholds {
@@ -310,8 +440,16 @@ export interface AnchorPolicyState {
   policy_pda: string;
   onchain_exists: boolean;
   cluster: string;
+  agent_signer?: string | null;
+  max_trade_usd?: number | null;
+  daily_spend_cap_usd?: number | null;
+  daily_spent_usd?: number | null;
+  min_liquidity_usd?: number | null;
+  max_top10_pct?: number | null;
+  kill_switch?: boolean | null;
   total_audits: number;
   total_blocks: number;
+  rpc_error?: string | null;
 }
 
 export interface WalletPnLResponse {
@@ -338,6 +476,265 @@ export interface McpQueryResponse {
     content?: { type: string; text?: string }[];
     [key: string]: unknown;
   };
+}
+
+export type RadarFilterId =
+  | "all"
+  | "new_pools"
+  | "trending_pools"
+  | "high_liquidity"
+  | "volume_acceleration"
+  | "suspicious_activity"
+  | "holder_growth"
+  | "insufficient_data";
+
+export interface OpportunityWeights {
+  market_activity: number;
+  liquidity_quality: number;
+  holder_dynamics: number;
+  wallet_distribution: number;
+  trading_behavior: number;
+  data_reliability: number;
+}
+
+export interface OpportunityDimensionScore {
+  dimension: string;
+  label: string;
+  weight_pct: number;
+  raw_score: number;
+  weighted_points: number;
+  data_available: boolean;
+  status: "measured" | "partial" | "unavailable" | string;
+  rationale: string;
+}
+
+export interface RadarSignals {
+  liquidity_usd: number;
+  volume_h1_usd: number;
+  volume_h24_usd: number;
+  volume_to_liquidity_24h: number;
+  volume_acceleration_ratio?: number | null;
+  pool_age_hours?: number | null;
+  pool_created_at?: string | null;
+  price_usd: number;
+  price_change_h1_pct: number;
+  price_change_h24_pct: number;
+  ohlcv_1m_volatility_pct?: number | null;
+  holder_count?: number | null;
+  holders_7d_delta_pct?: number | null;
+  non_lp_top_10_pct?: number | null;
+  largest_non_lp_holder_pct?: number | null;
+  buy_sell_ratio_h1?: number | null;
+  buys_h1: number;
+  sells_h1: number;
+  anomalous_trade_pct?: number | null;
+  sell_only_top_trader_usd?: number | null;
+  mint_authority_status: string;
+  freeze_authority_status: string;
+  gt_score?: number | null;
+  evidence_coverage: number;
+  freshness_status: string;
+}
+
+export interface RadarCandidate {
+  token_address: string;
+  pool_address: string;
+  name: string;
+  symbol: string;
+  image_url?: string | null;
+  dex: string;
+  pair_name: string;
+  market_cap_usd?: number | null;
+  fdv_usd?: number | null;
+  liquidity_usd: number;
+  volume_h24_usd: number;
+  pool_age_hours?: number | null;
+  pool_created_at?: string | null;
+  opportunity_score: number;
+  research_priority: string;
+  risk_verdict: Verdict;
+  risk_tier: RiskTier;
+  safety_score: number;
+  hard_block_reasons: string[];
+  matched_filters: string[];
+  dimensions: OpportunityDimensionScore[];
+  signals: RadarSignals;
+  source: string;
+  source_endpoint: string;
+  last_updated_at?: string | null;
+  freshness_status: string;
+  data_missing_sources: string[];
+  data_stale_sources: string[];
+  attribution: string;
+  report: ScoutReport;
+}
+
+export type SimulationOutcome = "ALLOW" | "WARN" | "BLOCK" | "UNKNOWN";
+export type MaxAcceptableRisk = "LOW" | "MEDIUM" | "HIGH";
+
+export interface PositionLiquidityCheck {
+  pool_liquidity_usd: number;
+  min_liquidity_policy_usd: number;
+  position_size_usd: number;
+  position_to_liquidity_pct?: number | null;
+  adequacy: "ADEQUATE" | "THIN" | "INSUFFICIENT" | "UNKNOWN" | string;
+  note: string;
+}
+
+export interface SimulationQuotePreview {
+  status:
+    | "available"
+    | "unavailable"
+    | "skipped_policy_blocked"
+    | "skipped_stale_or_unknown"
+    | "skipped_disabled"
+    | string;
+  source: string;
+  input_mint: string;
+  output_mint: string;
+  in_amount_usd: number;
+  out_amount_atomic?: string | null;
+  out_amount_ui?: number | null;
+  estimated_price_impact_pct?: number | null;
+  slippage_bps: number;
+  route_labels: string[];
+  route_hops: number;
+  quoted_at?: string | null;
+  quote_age_seconds?: number | null;
+  note: string;
+}
+
+export interface TradeSimulationResult {
+  outcome: SimulationOutcome;
+  execution_preparation_allowed: boolean;
+  swap_executed: boolean;
+  token_address: string;
+  symbol: string;
+  name: string;
+  pool_address: string;
+  dex: string;
+  intended_amount_usd: number;
+  quote_currency: string;
+  max_slippage_bps: number;
+  max_acceptable_risk: MaxAcceptableRisk;
+  position_liquidity: PositionLiquidityCheck;
+  quote_preview: SimulationQuotePreview;
+  spot_reference_price_usd?: number | null;
+  spot_reference_note: string;
+  slippage_status: string;
+  holder_concentration_pct?: number | null;
+  holder_concentration_status: string;
+  relevant_findings: RiskFlag[];
+  data_coverage: number;
+  confidence: string;
+  data_freshness: string;
+  data_missing_sources: string[];
+  policy_decision: PolicyDecision;
+  reasons: string[];
+  warnings: string[];
+  assessment?: StructuredRiskAssessment | null;
+  simulated_at: string;
+}
+
+export interface AgentStepLog {
+  step_number: number;
+  stage: string;
+  tool_name: string;
+  input_summary: Record<string, unknown>;
+  status: "completed" | "blocked" | "degraded" | "skipped" | "awaiting_human" | string;
+  duration_ms: number;
+  timestamp: string;
+  output_summary: string;
+  evidence_refs: string[];
+}
+
+export interface AIReasoningSummary {
+  model_used: string;
+  reasoner_mode: string;
+  summary: string;
+  grounding_passed: boolean;
+  grounding_score: number;
+  ai_overridden: boolean;
+  prompt_injection_detected: boolean;
+  metadata_injection_detected?: boolean;
+  mismatch_count: number;
+  mismatches: string[];
+}
+
+export interface AgentDecisionLog {
+  decision_id: string;
+  token_mint: string;
+  symbol: string;
+  name: string;
+  pool_address: string;
+  dex: string;
+  intended_trade_usd: number;
+  max_slippage_bps: number;
+  market_snapshot_ref: string;
+  evidence_references: string[];
+  source_timestamps: Record<string, string>;
+  ai_reasoning_summary: AIReasoningSummary;
+  deterministic_verdict: Verdict;
+  assessment?: StructuredRiskAssessment | null;
+  policy_action: string;
+  policy_evaluation: PolicyDecision;
+  action_prepared_or_blocked: string;
+  quote_preview?: SimulationQuotePreview | null;
+  human_approval_state: string;
+  human_reviewer_note?: string;
+  tx_signature?: string | null;
+  final_verification_status: string;
+  mcp_evidence?: Record<string, unknown> | null;
+  steps: AgentStepLog[];
+  persistence_mode: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type JudgeScenarioId =
+  | "healthy_policy_compliant"
+  | "suspicious_blocked"
+  | "insufficient_stale_data";
+
+export interface JudgeDevnetProof {
+  cluster: string;
+  program_id: string;
+  policy_pda: string;
+  initialize_tx: string;
+  blocked_audit_tx: string;
+  note: string;
+}
+
+export interface JudgeScenarioResult {
+  scenario_id: JudgeScenarioId;
+  scenario_code: string;
+  title: string;
+  data_mode: "SIMULATED_FIXTURE" | "LIVE_MARKET_DATA" | string;
+  data_mode_banner: string;
+  safety_disclaimer: string;
+  discovered_summary: string;
+  evidence_summary: string;
+  conclusion_summary: string;
+  policy_enforced_summary: string;
+  action_outcome_summary: string;
+  dossier: ForensicDossier;
+  ai_brief: GroundedBriefClaim;
+  grounding_audit: GroundingAuditResult;
+  simulation: TradeSimulationResult;
+  decision_log: AgentDecisionLog;
+  devnet_proof: JudgeDevnetProof;
+}
+
+export interface RadarFeedResponse {
+  generated_at: string;
+  applied_filter: RadarFilterId | string;
+  total_scanned: number;
+  returned_count: number;
+  filter_counts: Record<string, number>;
+  weights: OpportunityWeights;
+  methodology_note: string;
+  attribution: string;
+  candidates: RadarCandidate[];
 }
 
 async function apiFetch<T>(
@@ -405,6 +802,26 @@ export const tailguardApi = {
     }),
   scoutFeed: (refresh = false, limit = 6) =>
     apiFetch<ScoutReport[]>(`/api/v1/scout/feed?refresh=${refresh}&limit=${limit}`),
+  radarDiscover: (params?: {
+    filter?: RadarFilterId;
+    refresh?: boolean;
+    limit?: number;
+    weights?: OpportunityWeights;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.filter) qs.set("filter", params.filter);
+    if (params?.refresh) qs.set("refresh", "true");
+    if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.weights) {
+      qs.set("w_market_activity", String(params.weights.market_activity));
+      qs.set("w_liquidity_quality", String(params.weights.liquidity_quality));
+      qs.set("w_holder_dynamics", String(params.weights.holder_dynamics));
+      qs.set("w_wallet_distribution", String(params.weights.wallet_distribution));
+      qs.set("w_trading_behavior", String(params.weights.trading_behavior));
+      qs.set("w_data_reliability", String(params.weights.data_reliability));
+    }
+    return apiFetch<RadarFeedResponse>(`/api/v1/radar/discover?${qs.toString()}`);
+  },
   inspectToken: (
     payload: {
       token_address: string;
@@ -419,6 +836,59 @@ export const tailguardApi = {
       method: "POST",
       body: JSON.stringify(payload),
       signal,
+    }),
+  runJudgeScenario: (payload: {
+    scenario: JudgeScenarioId;
+    use_live_data?: boolean;
+    trade_amount_usd?: number;
+  }) =>
+    apiFetch<JudgeScenarioResult>("/api/v1/judge/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 35_000,
+    }),
+  runAgentWorkflow: (payload: {
+    token_address?: string;
+    trade_amount_usd: number;
+    max_slippage_bps: number;
+    max_acceptable_risk?: MaxAcceptableRisk;
+    user_prompt?: string;
+    wallet_address?: string;
+    use_llm?: boolean;
+    use_mcp?: boolean;
+    include_jupiter_quote?: boolean;
+  }) =>
+    apiFetch<AgentDecisionLog>("/api/v1/agent/run", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 45_000,
+    }),
+  listDecisions: (limit = 15, tokenMint?: string) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (tokenMint) qs.set("token_mint", tokenMint);
+    return apiFetch<AgentDecisionLog[]>(`/api/v1/decisions?${qs.toString()}`);
+  },
+  recordDecisionApproval: (
+    decisionId: string,
+    payload: { approved: boolean; reviewer_note?: string; tx_signature?: string }
+  ) =>
+    apiFetch<AgentDecisionLog>(`/api/v1/decisions/${encodeURIComponent(decisionId)}/approval`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  simulateTrade: (payload: {
+    token_address: string;
+    amount_usd: number;
+    quote_currency?: string;
+    max_slippage_bps: number;
+    max_acceptable_risk: MaxAcceptableRisk;
+    min_liquidity_usd?: number;
+    wallet_address?: string;
+    include_jupiter_quote?: boolean;
+  }) =>
+    apiFetch<TradeSimulationResult>("/api/v1/simulate/trade", {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
   prepareSwap: (payload: {
     token_address: string;
@@ -494,11 +964,19 @@ export const tailguardApi = {
       method: "POST",
       body: JSON.stringify({ active }),
     }),
+  listRedTeamScenarios: () =>
+    apiFetch<{ count: number; mode: string; scenarios: RedTeamScenarioMeta[] }>(
+      "/api/v1/redteam/scenarios"
+    ),
   simulateRedTeam: (scenario: string) =>
     apiFetch<AdversarialResult>("/api/v1/redteam/simulate", {
       method: "POST",
       body: JSON.stringify({ scenario }),
     }),
+  getTokenHistory: (tokenAddress: string, limit = 25) =>
+    apiFetch<HistoricalRiskTimeline>(
+      `/api/v1/history/${encodeURIComponent(tokenAddress)}?limit=${limit}`
+    ),
   x402RawRequest: async (tokenAddress: string, xPaymentHeader?: string) => {
     const headers: Record<string, string> = {};
     if (xPaymentHeader) headers["X-PAYMENT"] = xPaymentHeader;
@@ -570,6 +1048,14 @@ const HUMAN_CODE_LABELS: Record<string, string> = {
   EXTREME_1M_VOLATILITY: "Extreme 1m price swing",
   LOW_GT_SCORE: "Low CoinGecko trust score",
   HOLDER_EXODUS: "7-day holder contraction",
+  SOURCE_CONTRADICTION_AUTHORITY: "Contradictory authority across CoinGecko & Solana RPC",
+  ONCHAIN_RPC_UNAVAILABLE: "Direct Solana RPC mint check unavailable",
+  TOKEN_2022_PERMANENT_DELEGATE: "Token-2022 permanent delegate active",
+  TOKEN_2022_DEFAULT_FROZEN: "Token-2022 default account frozen",
+  TOKEN_2022_TRANSFER_HOOK: "Token-2022 transfer hook active",
+  TOKEN_2022_TRANSFER_FEE: "Token-2022 transfer fee configured",
+  TOKEN_2022_MINT_CLOSE_AUTHORITY: "Token-2022 mint close authority enabled",
+  TOKEN_2022_CONFIDENTIAL_TRANSFER: "Token-2022 confidential transfers enabled",
 };
 
 export function humanizeCode(code: string): string {

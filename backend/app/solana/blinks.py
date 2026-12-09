@@ -80,6 +80,8 @@ def build_blinks_router(
             if d.freshness_status == "stale"
             else "FRESHNESS UNKNOWN"
             if d.freshness_status == "unknown"
+            else "UNKNOWN"
+            if d.verdict == Verdict.UNKNOWN
             else "PASSED CHECKS"
             if d.verdict == Verdict.ALLOW
             else "CAUTION"
@@ -103,7 +105,7 @@ def build_blinks_router(
 
         actions: list[dict[str, Any]] = []
         kill_switch = scout.policy_gate.policy.kill_switch_active
-        if d.verdict != Verdict.BLOCK and not kill_switch and not is_stale_or_unknown:
+        if d.verdict not in (Verdict.BLOCK, Verdict.UNKNOWN) and not kill_switch and not is_stale_or_unknown:
             actions.append(
                 {
                     "type": "transaction",
@@ -170,19 +172,9 @@ def build_blinks_router(
         mint = validate_solana_pubkey(token_address, "token_address")
         account = validate_solana_pubkey(body.account, "account")
 
-        # Sync caller's live Devnet PolicyConfig PDA if initialized (same guard as /swap/prepare)
-        onchain_state = await anchor_client.fetch_policy_state(account)
-        if onchain_state.onchain_exists:
-            synced = scout.policy_gate.policy.model_copy(
-                update={
-                    "max_trade_size_usd": onchain_state.max_trade_usd or scout.policy_gate.policy.max_trade_size_usd,
-                    "daily_spend_cap_usd": onchain_state.daily_spend_cap_usd or scout.policy_gate.policy.daily_spend_cap_usd,
-                    "min_liquidity_usd": onchain_state.min_liquidity_usd if onchain_state.min_liquidity_usd is not None else scout.policy_gate.policy.min_liquidity_usd,
-                    "max_top10_non_lp_pct": onchain_state.max_top10_pct or scout.policy_gate.policy.max_top10_non_lp_pct,
-                    "kill_switch_active": bool(onchain_state.kill_switch),
-                }
-            )
-            scout.policy_gate.update_policy(synced)
+        # Build isolated request-scoped PolicyGate merged with caller's Devnet PolicyConfig PDA
+        # (never mutates global scout.policy_gate across users).
+        request_gate = await anchor_client.resolve_request_policy_gate(scout.policy_gate, account)
 
         try:
             report = await scout.inspect_token_address(
@@ -190,6 +182,9 @@ def build_blinks_router(
                 trade_amount_usd=max(1.0, amount_usd),
                 slippage_bps=slippage_bps,
                 use_llm=False,
+                include_rwa=(mode == "hedge"),
+                policy_override=request_gate.policy,
+                policy_gate_override=request_gate,
             )
         except Exception as exc:
             raise HTTPException(
@@ -223,7 +218,7 @@ def build_blinks_router(
         if amount_usd <= 0:
             raise HTTPException(status_code=400, detail="amount_usd must be greater than 0.")
 
-        decision = scout.policy_gate.evaluate_trade(
+        decision = request_gate.evaluate_trade(
             TradeProposal(
                 token_address=d.token_address,
                 pool_address=d.pool_address,

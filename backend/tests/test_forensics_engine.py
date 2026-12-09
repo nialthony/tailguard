@@ -1,6 +1,6 @@
 """Deterministic security & forensics tests for TailGuard ForensicsEngine."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from app.coingecko.schemas import (
     OHLCVCandle,
@@ -299,7 +299,7 @@ def test_missing_coingecko_security_and_forensics_sources_never_pass_silently() 
 
 def test_stale_coingecko_receipts_downgrade_or_block_verdict() -> None:
     engine = ForensicsEngine()
-    now = datetime(2026, 12, 5, 12, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 5, 12, 0, 0, tzinfo=UTC)
 
     # 8 minutes old (> 5m policy limit) -> CAUTION + STALE_MARKET_DATA flag
     stale_rcpt = RawDataReceipt(
@@ -455,7 +455,7 @@ def test_wrapped_sol_ephemeral_holder_count_does_not_false_block() -> None:
 
 def test_timestamp_timezone_clock_skew_and_missing_receipts_freshness() -> None:
     engine = ForensicsEngine()
-    eval_now = datetime(2026, 12, 6, 12, 0, 0, tzinfo=timezone.utc)
+    eval_now = datetime(2026, 12, 6, 12, 0, 0, tzinfo=UTC)
 
     # 1. Explicit empty receipts -> freshness_status == 'unknown' (not silently fresh)
     d_unknown = engine.evaluate(
@@ -576,5 +576,181 @@ def test_sell_only_dump_finding_includes_scope_and_handles_zero_liquidity_denomi
     assert "CoinGecko /top_traders" in dump_flag.scope_note
     assert "cannot be computed" in dump_flag.detail
     assert "100.0%" not in dump_flag.detail
+
+
+def test_phase2_token_2022_extensions_hard_block_and_provenance() -> None:
+    from app.engine.forensics import FindingCategory
+    from app.solana.token_inspector import (
+        TOKEN_2022_PROGRAM_ID,
+        SolanaTokenSecuritySnapshot,
+        parse_token_2022_extensions,
+    )
+
+    raw_exts = [
+        {"extension": "permanentDelegate", "state": {"delegate": "EvilDelegate11111111111111111111111111111"}},
+        {"extension": "transferHook", "state": {"programId": "HookProg111111111111111111111111111111111"}},
+        {"extension": "transferFeeConfig", "state": {"newerTransferFee": {"transferFeeBasisPoints": 750}}},
+        {"extension": "defaultAccountState", "state": {"accountState": "frozen"}},
+    ]
+    names, risky, fee_bps, delegate, hook, def_state = parse_token_2022_extensions(raw_exts)
+    assert len(names) == 4
+    assert len(risky) == 4
+    assert fee_bps == 750
+    assert delegate is not None and hook is not None and def_state == "frozen"
+
+    now = datetime(2026, 12, 9, 10, 0, 0, tzinfo=UTC)
+    rcpt = RawDataReceipt(
+        endpoint="/onchain/networks/solana/tokens/JUP/info",
+        fetched_at=now - timedelta(seconds=10),
+        sha256_prefix="cg123456",
+        status_code=200,
+        latency_ms=22.0,
+    )
+    onchain = SolanaTokenSecuritySnapshot(
+        mint_address="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+        rpc_verified=True,
+        token_program_id=TOKEN_2022_PROGRAM_ID,
+        token_standard="token-2022",
+        is_token_2022=True,
+        mint_authority=None,
+        freeze_authority=None,
+        mint_authority_status="revoked",
+        freeze_authority_status="revoked",
+        extensions=names,
+        risky_extensions=risky,
+        transfer_fee_bps=fee_bps,
+        permanent_delegate=delegate,
+        transfer_hook_program=hook,
+        default_account_state=def_state,
+        fetched_at=now - timedelta(seconds=5),
+        evidence_ref="sha256:rpc99887766",
+    )
+
+    dossier = ForensicsEngine().evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info().model_copy(update={"mint_authority": "no", "freeze_authority": "no"}),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[rcpt],
+        onchain_security=onchain,
+        now=now,
+    )
+    assert dossier.verdict == Verdict.BLOCK
+    assert "TOKEN_2022_PERMANENT_DELEGATE" in dossier.hard_block_reasons
+    assert "TOKEN_2022_DEFAULT_FROZEN" in dossier.hard_block_reasons
+    assert "TOKEN_2022_TRANSFER_HOOK" in dossier.hard_block_reasons
+    assert dossier.assessment is not None
+    assert dossier.assessment.verdict == "BLOCK"
+    assert dossier.assessment.severity == RiskTier.CRITICAL
+    assert dossier.assessment.confidence == "HIGH"
+    assert dossier.assessment.evidence_coverage == 1.0
+    assert dossier.assessment.data_freshness == "FRESH"
+    assert dossier.assessment.onchain_rpc_verified is True
+    assert dossier.assessment.observed_risk_count >= 3
+
+    for flag in dossier.flags:
+        assert flag.category in (FindingCategory.OBSERVED_RISK, FindingCategory.WARNING, FindingCategory.UNKNOWN)
+        assert flag.data_source
+        assert flag.observed_at is not None
+        assert flag.evidence_ref is not None
+
+
+def test_phase2_contradictory_sources_and_unknown_verdict_fail_closed() -> None:
+    from app.agent.policy_gate import PolicyGate, TradeProposal
+    from app.engine.grounding import GroundedBriefClaim, GroundingAuditor
+    from app.solana.token_inspector import SPL_TOKEN_PROGRAM_ID, SolanaTokenSecuritySnapshot
+
+    now = datetime(2026, 12, 9, 10, 0, 0, tzinfo=UTC)
+    rcpt = RawDataReceipt(
+        endpoint="/onchain/networks/solana/tokens/JUP/info",
+        fetched_at=now - timedelta(seconds=8),
+        sha256_prefix="cgabcdef",
+        status_code=200,
+        latency_ms=15.0,
+    )
+
+    # Case 1: Solana RPC sees active mintAuthority while CoinGecko says "no" -> HARD BLOCK
+    rpc_active = SolanaTokenSecuritySnapshot(
+        mint_address="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+        rpc_verified=True,
+        token_program_id=SPL_TOKEN_PROGRAM_ID,
+        token_standard="spl-token",
+        mint_authority="HiddenMintAuth1111111111111111111111111111",
+        mint_authority_status="active",
+        freeze_authority_status="revoked",
+        fetched_at=now - timedelta(seconds=3),
+        evidence_ref="sha256:rpcactive1",
+    )
+    d_rpc_active = ForensicsEngine().evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info().model_copy(update={"mint_authority": "no", "freeze_authority": "no"}),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[rcpt],
+        onchain_security=rpc_active,
+        now=now,
+    )
+    assert d_rpc_active.verdict == Verdict.BLOCK
+    assert "SOURCE_CONTRADICTION_AUTHORITY" in d_rpc_active.hard_block_reasons
+    assert "MINT_AUTHORITY_ACTIVE" in d_rpc_active.hard_block_reasons
+    assert d_rpc_active.assessment is not None
+    assert d_rpc_active.assessment.contradiction_detected is True
+    assert d_rpc_active.assessment.verdict == "BLOCK"
+
+    # Case 2: CoinGecko says active while Solana RPC says revoked -> contradiction -> UNKNOWN + fail-closed
+    rpc_revoked = SolanaTokenSecuritySnapshot(
+        mint_address="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+        rpc_verified=True,
+        token_program_id=SPL_TOKEN_PROGRAM_ID,
+        token_standard="spl-token",
+        mint_authority=None,
+        mint_authority_status="revoked",
+        freeze_authority_status="revoked",
+        fetched_at=now - timedelta(seconds=3),
+        evidence_ref="sha256:rpcrevoked1",
+    )
+    d_conflict = ForensicsEngine().evaluate(
+        pool=_clean_pool(),
+        token_info=_clean_info().model_copy(update={"mint_authority": "SomeDev111", "freeze_authority": "no"}),
+        top_holders=_clean_holders(),
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[rcpt],
+        onchain_security=rpc_revoked,
+        now=now,
+    )
+    assert d_conflict.verdict == Verdict.UNKNOWN
+    assert d_conflict.assessment is not None
+    assert d_conflict.assessment.verdict == "UNKNOWN"
+    assert d_conflict.assessment.confidence == "LOW"
+    assert d_conflict.assessment.contradiction_detected is True
+
+    # PolicyGate MUST fail-closed on UNKNOWN
+    decision = PolicyGate().evaluate_trade(
+        TradeProposal(token_address=d_conflict.token_address, amount_usd=50.0, side="buy"),
+        d_conflict,
+    )
+    assert decision.approved is False
+    assert any("UNKNOWN_RISK_BLOCK" in r for r in decision.reasons)
+
+    # AI claiming ALLOW on an UNKNOWN verdict MUST be overridden
+    claim = GroundedBriefClaim(
+        claimed_verdict=Verdict.ALLOW,
+        claimed_safety_score=d_conflict.safety_score,
+        claimed_liquidity_usd=d_conflict.metrics.liquidity_usd,
+        claimed_top10_non_lp_pct=d_conflict.metrics.non_lp_top_10_pct,
+        claimed_zero_cost_dump_usd=0.0,
+        summary="Safe to buy!",
+    )
+    audit = GroundingAuditor().audit(claim, d_conflict)
+    assert audit.passed is False
+    assert audit.ai_overridden is True
+    assert audit.enforced_verdict == Verdict.UNKNOWN
+
 
 

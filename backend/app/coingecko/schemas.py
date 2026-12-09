@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any
 
@@ -12,7 +13,8 @@ def to_float(value: Any, default: float = 0.0) -> float:
     if value is None or value == "":
         return default
     try:
-        return float(value)
+        parsed = float(value)
+        return parsed if math.isfinite(parsed) else default
     except (TypeError, ValueError):
         return default
 
@@ -21,8 +23,9 @@ def to_int(value: Any, default: int = 0) -> int:
     if value is None or value == "":
         return default
     try:
-        return int(float(value))
-    except (TypeError, ValueError):
+        parsed = float(value)
+        return int(parsed) if math.isfinite(parsed) else default
+    except (TypeError, ValueError, OverflowError):
         return default
 
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -20,19 +20,29 @@ from app.coingecko.schemas import (
     TopTraderSnapshot,
     TradeRecord,
 )
+from app.engine.onchain_models import SolanaTokenSecuritySnapshot
 
 
-class RiskTier(str, Enum):
+class RiskTier(StrEnum):
     LOW = "LOW"
     MEDIUM = "MEDIUM"
     HIGH = "HIGH"
     CRITICAL = "CRITICAL"
 
 
-class Verdict(str, Enum):
+class Verdict(StrEnum):
     ALLOW = "ALLOW"
     CAUTION = "CAUTION"
     BLOCK = "BLOCK"
+    UNKNOWN = "UNKNOWN"
+
+
+class FindingCategory(StrEnum):
+    """Strict 3-category separation: never convert UNKNOWN into SAFE."""
+
+    OBSERVED_RISK = "OBSERVED_RISK"
+    WARNING = "WARNING"
+    UNKNOWN = "UNKNOWN"
 
 
 MAX_ALLOWED_SLIPPAGE_BPS = 500  # 5.0% hard policy ceiling (single source of truth)
@@ -58,6 +68,7 @@ class PolicyThresholds(BaseModel):
 
 class RiskFlag(BaseModel):
     code: str
+    category: FindingCategory = FindingCategory.WARNING
     severity: RiskTier
     title: str
     detail: str
@@ -66,6 +77,24 @@ class RiskFlag(BaseModel):
     hard_block: bool = False
     observed_value: Any = None
     threshold_value: Any = None
+    data_source: str = "CoinGecko Analyst API"
+    observed_at: datetime | None = None
+    evidence_ref: str | None = None
+
+
+class StructuredRiskAssessment(BaseModel):
+    """Separated deterministic risk dimensions (never conflates severity, coverage, confidence, freshness)."""
+
+    verdict: str  # "ALLOW" | "WARN" | "BLOCK" | "UNKNOWN"
+    severity: RiskTier
+    evidence_coverage: float = Field(ge=0.0, le=1.0)
+    confidence: str  # "LOW" | "MEDIUM" | "HIGH"
+    data_freshness: str  # "FRESH" | "STALE" | "UNKNOWN"
+    observed_risk_count: int = 0
+    warning_count: int = 0
+    unknown_count: int = 0
+    contradiction_detected: bool = False
+    onchain_rpc_verified: bool = False
 
 
 class InsiderDumper(BaseModel):
@@ -81,12 +110,17 @@ class InsiderDumper(BaseModel):
 class ForensicMetrics(BaseModel):
     price_usd: float = 0.0
     fdv_usd: float = 0.0
+    market_cap_usd: float | None = None
     liquidity_usd: float = 0.0
+    volume_m5_usd: float = 0.0
     volume_h1_usd: float = 0.0
     volume_h24_usd: float = 0.0
     volume_to_liquidity_24h: float = 0.0
+    volume_acceleration_ratio: float | None = None
     price_change_h1_pct: float = 0.0
     price_change_h24_pct: float = 0.0
+    buys_h1: int = 0
+    sells_h1: int = 0
     holder_count: int = 0
     top_10_holder_pct: float = 0.0
     non_lp_top_10_pct: float = 0.0
@@ -100,6 +134,8 @@ class ForensicMetrics(BaseModel):
     smart_money_realized_pnl_usd: float = 0.0
     ohlcv_1m_volatility_pct: float = 0.0
     holders_7d_delta_pct: float | None = None
+    pool_created_at: str | None = None
+    pool_age_hours: float | None = None
 
 
 class HolderPoint(BaseModel):
@@ -118,6 +154,7 @@ class ForensicDossier(BaseModel):
     image_url: str | None = None
     dex: str
     pair_name: str
+    pool_source_endpoint: str = ""
     generated_at: datetime
     data_oldest_fetched_at: datetime | None = None
     freshness_status: str = "fresh"  # "fresh" | "stale" | "unknown"
@@ -147,6 +184,8 @@ class ForensicDossier(BaseModel):
         "Passing these checks does not prove a token is risk-free."
     )
     receipts: list[RawDataReceipt] = Field(default_factory=list)
+    onchain_security: SolanaTokenSecuritySnapshot | None = None
+    assessment: StructuredRiskAssessment | None = None
     dossier_hash: str = ""
 
 
@@ -172,10 +211,11 @@ class ForensicsEngine:
         receipts: list[RawDataReceipt] | None = None,
         missing_sources: list[str] | None = None,
         policy_override: PolicyThresholds | None = None,
+        onchain_security: SolanaTokenSecuritySnapshot | None = None,
         now: datetime | None = None,
     ) -> ForensicDossier:
         policy = policy_override or self.policy
-        eval_now = now or datetime.now(timezone.utc)
+        eval_now = now or datetime.now(UTC)
         score = 100
         flags: list[RiskFlag] = []
         hard_blocks: list[str] = []
@@ -285,9 +325,9 @@ class ForensicsEngine:
         for rcpt in receipts or []:
             fetched = rcpt.fetched_at
             if fetched.tzinfo is None:
-                fetched = fetched.replace(tzinfo=timezone.utc)
+                fetched = fetched.replace(tzinfo=UTC)
             else:
-                fetched = fetched.astimezone(timezone.utc)
+                fetched = fetched.astimezone(UTC)
             if oldest_fetched_at is None or fetched < oldest_fetched_at:
                 oldest_fetched_at = fetched
             raw_age_s = (eval_now - fetched).total_seconds()
@@ -346,13 +386,204 @@ class ForensicsEngine:
                 hard_blocks.append("STALE_MARKET_DATA")
             score -= penalty
 
-        # 1. Mint / Freeze Authority & Honeypot Checks
-        mint_status = self._authority_status(
+        # 1. Mint / Freeze Authority, Solana RPC Cross-Check, Token-2022 Extensions & Honeypot Checks
+        cg_mint_status = self._authority_status(
             token_info.mint_authority, source_missing=("token_info" in missing_set)
         )
-        freeze_status = self._authority_status(
+        cg_freeze_status = self._authority_status(
             token_info.freeze_authority, source_missing=("token_info" in missing_set)
         )
+        mint_status = cg_mint_status
+        freeze_status = cg_freeze_status
+        mint_value: Any = token_info.mint_authority
+        freeze_value: Any = token_info.freeze_authority
+        contradiction_detected = False
+
+        if onchain_security is not None:
+            if onchain_security.rpc_verified:
+                rpc_mint = onchain_security.mint_authority_status
+                rpc_freeze = onchain_security.freeze_authority_status
+
+                # Cross-check CoinGecko vs direct Solana RPC mint authority
+                if rpc_mint == "active":
+                    if cg_mint_status == "revoked":
+                        contradiction_detected = True
+                        flags.append(
+                            RiskFlag(
+                                code="SOURCE_CONTRADICTION_AUTHORITY",
+                                category=FindingCategory.OBSERVED_RISK,
+                                severity=RiskTier.CRITICAL,
+                                title="Contradictory Mint Authority Between CoinGecko and Solana RPC",
+                                detail=(
+                                    f"Solana RPC confirms active mintAuthority ({onchain_security.mint_authority}) "
+                                    "while CoinGecko reported revoked/none. Direct on-chain state takes precedence."
+                                ),
+                                penalty=25,
+                                hard_block=True,
+                                observed_value={
+                                    "solana_rpc": onchain_security.mint_authority,
+                                    "coingecko": token_info.mint_authority,
+                                },
+                                threshold_value="revoked across all sources",
+                                data_source="Solana RPC (getAccountInfo) vs CoinGecko /tokens/{addr}/info",
+                                observed_at=onchain_security.fetched_at,
+                                evidence_ref=onchain_security.evidence_ref,
+                            )
+                        )
+                        hard_blocks.append("SOURCE_CONTRADICTION_AUTHORITY")
+                        score -= 25
+                    mint_status = "active"
+                    mint_value = onchain_security.mint_authority
+                elif rpc_mint == "revoked" and cg_mint_status == "active":
+                    contradiction_detected = True
+                    flags.append(
+                        RiskFlag(
+                            code="SOURCE_CONTRADICTION_AUTHORITY",
+                            category=FindingCategory.UNKNOWN,
+                            severity=RiskTier.HIGH,
+                            title="Contradictory Mint Authority Reported Across Sources",
+                            detail=(
+                                f"CoinGecko reports mint_authority={token_info.mint_authority} while "
+                                "Solana RPC reports mintAuthority=null. Contradictory source data is flagged for review."
+                            ),
+                            penalty=15,
+                            hard_block=False,
+                            observed_value={
+                                "solana_rpc": "revoked",
+                                "coingecko": token_info.mint_authority,
+                            },
+                            threshold_value="consistent across sources",
+                            data_source="Solana RPC (getAccountInfo) vs CoinGecko /tokens/{addr}/info",
+                            observed_at=onchain_security.fetched_at,
+                            evidence_ref=onchain_security.evidence_ref,
+                        )
+                    )
+                    mint_status = "unknown"
+                    score -= 15
+                elif rpc_mint == "revoked" and cg_mint_status == "unknown":
+                    mint_status = "revoked"
+
+                # Cross-check CoinGecko vs direct Solana RPC freeze authority
+                if rpc_freeze == "active":
+                    if cg_freeze_status == "revoked":
+                        contradiction_detected = True
+                        flags.append(
+                            RiskFlag(
+                                code="SOURCE_CONTRADICTION_AUTHORITY",
+                                category=FindingCategory.OBSERVED_RISK,
+                                severity=RiskTier.CRITICAL,
+                                title="Contradictory Freeze Authority Between CoinGecko and Solana RPC",
+                                detail=(
+                                    f"Solana RPC confirms active freezeAuthority ({onchain_security.freeze_authority}) "
+                                    "while CoinGecko reported revoked/none. Direct on-chain state takes precedence."
+                                ),
+                                penalty=25,
+                                hard_block=True,
+                                observed_value={
+                                    "solana_rpc": onchain_security.freeze_authority,
+                                    "coingecko": token_info.freeze_authority,
+                                },
+                                threshold_value="revoked across all sources",
+                                data_source="Solana RPC (getAccountInfo) vs CoinGecko /tokens/{addr}/info",
+                                observed_at=onchain_security.fetched_at,
+                                evidence_ref=onchain_security.evidence_ref,
+                            )
+                        )
+                        if "SOURCE_CONTRADICTION_AUTHORITY" not in hard_blocks:
+                            hard_blocks.append("SOURCE_CONTRADICTION_AUTHORITY")
+                        score -= 25
+                    freeze_status = "active"
+                    freeze_value = onchain_security.freeze_authority
+                elif rpc_freeze == "revoked" and cg_freeze_status == "active":
+                    contradiction_detected = True
+                    flags.append(
+                        RiskFlag(
+                            code="SOURCE_CONTRADICTION_AUTHORITY",
+                            category=FindingCategory.UNKNOWN,
+                            severity=RiskTier.HIGH,
+                            title="Contradictory Freeze Authority Reported Across Sources",
+                            detail=(
+                                f"CoinGecko reports freeze_authority={token_info.freeze_authority} while "
+                                "Solana RPC reports freezeAuthority=null. Contradictory source data is flagged for review."
+                            ),
+                            penalty=15,
+                            hard_block=False,
+                            observed_value={
+                                "solana_rpc": "revoked",
+                                "coingecko": token_info.freeze_authority,
+                            },
+                            threshold_value="consistent across sources",
+                            data_source="Solana RPC (getAccountInfo) vs CoinGecko /tokens/{addr}/info",
+                            observed_at=onchain_security.fetched_at,
+                            evidence_ref=onchain_security.evidence_ref,
+                        )
+                    )
+                    freeze_status = "unknown"
+                    score -= 15
+                elif rpc_freeze == "revoked" and cg_freeze_status == "unknown":
+                    freeze_status = "revoked"
+
+                # Token-2022 Extensions Risk Checks (verified directly on-chain)
+                ext_code_map = {
+                    "permanentDelegate": ("TOKEN_2022_PERMANENT_DELEGATE", "Token-2022 Permanent Delegate Active", 40),
+                    "defaultAccountState": ("TOKEN_2022_DEFAULT_FROZEN", "Token-2022 Default Account State Frozen", 40),
+                    "transferHook": ("TOKEN_2022_TRANSFER_HOOK", "Token-2022 Transfer Hook Program Active", 30),
+                    "transferFeeConfig": ("TOKEN_2022_TRANSFER_FEE", "Token-2022 Transfer Fee Configured", 16),
+                    "mintCloseAuthority": ("TOKEN_2022_MINT_CLOSE_AUTHORITY", "Token-2022 Mint Close Authority Enabled", 10),
+                    "confidentialTransferMint": ("TOKEN_2022_CONFIDENTIAL_TRANSFER", "Token-2022 Confidential Transfers Enabled", 8),
+                }
+                for ext_finding in onchain_security.risky_extensions:
+                    code, title, ext_pen = ext_code_map.get(
+                        ext_finding.extension,
+                        (f"TOKEN_2022_{ext_finding.extension.upper()}", f"Token-2022 Extension: {ext_finding.extension}", 12),
+                    )
+                    sev = RiskTier(ext_finding.risk_level) if ext_finding.risk_level in RiskTier._value2member_map_ else RiskTier.MEDIUM
+                    cat = (
+                        FindingCategory.OBSERVED_RISK
+                        if (ext_finding.hard_block or sev in (RiskTier.CRITICAL, RiskTier.HIGH))
+                        else FindingCategory.WARNING
+                    )
+                    flags.append(
+                        RiskFlag(
+                            code=code,
+                            category=cat,
+                            severity=sev,
+                            title=title,
+                            detail=ext_finding.summary,
+                            penalty=ext_pen,
+                            hard_block=ext_finding.hard_block,
+                            observed_value=ext_finding.state or ext_finding.extension,
+                            threshold_value="no high-risk Token-2022 extensions",
+                            data_source="Solana RPC (getAccountInfo / Token-2022)",
+                            observed_at=onchain_security.fetched_at,
+                            evidence_ref=onchain_security.evidence_ref,
+                        )
+                    )
+                    if ext_finding.hard_block and code not in hard_blocks:
+                        hard_blocks.append(code)
+                    score -= ext_pen
+            else:
+                flags.append(
+                    RiskFlag(
+                        code="ONCHAIN_RPC_UNAVAILABLE",
+                        category=FindingCategory.UNKNOWN,
+                        severity=RiskTier.MEDIUM,
+                        title="Direct Solana RPC Mint Verification Unavailable",
+                        detail=(
+                            f"Could not verify SPL/Token-2022 mint state directly via Solana RPC "
+                            f"({onchain_security.rpc_error or 'unavailable'}). Token-2022 extensions are unknown."
+                        ),
+                        penalty=8,
+                        hard_block=False,
+                        observed_value=onchain_security.rpc_error or "unavailable",
+                        threshold_value="verified via Solana RPC",
+                        data_source="Solana RPC (getAccountInfo)",
+                        observed_at=onchain_security.fetched_at,
+                        evidence_ref=onchain_security.evidence_ref,
+                    )
+                )
+                score -= 8
+
         mint_active = mint_status == "active"
         freeze_active = freeze_status == "active"
         honeypot_flagged = str(token_info.is_honeypot).lower() in ("true", "yes", "1")
@@ -363,6 +594,7 @@ class ForensicsEngine:
             flags.append(
                 RiskFlag(
                     code="AUTHORITY_STATUS_UNKNOWN",
+                    category=FindingCategory.UNKNOWN,
                     severity=RiskTier.MEDIUM,
                     title="Token Authority Status Unknown",
                     detail=(
@@ -379,6 +611,7 @@ class ForensicsEngine:
             flags.append(
                 RiskFlag(
                     code="HONEYPOT_DETECTED",
+                    category=FindingCategory.OBSERVED_RISK,
                     severity=RiskTier.CRITICAL,
                     title="Honeypot Flagged by CoinGecko Onchain Security",
                     detail="Token is marked as honeypot: sell transactions may fail.",
@@ -394,12 +627,14 @@ class ForensicsEngine:
             flags.append(
                 RiskFlag(
                     code="MINT_AUTHORITY_ACTIVE",
+                    category=FindingCategory.OBSERVED_RISK,
                     severity=RiskTier.CRITICAL,
                     title="Mint Authority Not Revoked",
-                    detail=f"Creator can mint unlimited supply ({token_info.mint_authority}).",
+                    detail=f"Creator can mint unlimited supply ({mint_value}).",
                     penalty=30,
                     hard_block=True,
-                    observed_value=token_info.mint_authority,
+                    observed_value=mint_value,
+                    threshold_value="revoked",
                 )
             )
             hard_blocks.append("MINT_AUTHORITY_ACTIVE")
@@ -409,12 +644,14 @@ class ForensicsEngine:
             flags.append(
                 RiskFlag(
                     code="FREEZE_AUTHORITY_ACTIVE",
+                    category=FindingCategory.OBSERVED_RISK,
                     severity=RiskTier.CRITICAL,
                     title="Freeze Authority Not Revoked",
-                    detail=f"Creator can freeze holder accounts ({token_info.freeze_authority}).",
+                    detail=f"Creator can freeze holder accounts ({freeze_value}).",
                     penalty=30,
                     hard_block=True,
-                    observed_value=token_info.freeze_authority,
+                    observed_value=freeze_value,
+                    threshold_value="revoked",
                 )
             )
             hard_blocks.append("FREEZE_AUTHORITY_ACTIVE")
@@ -740,18 +977,35 @@ class ForensicsEngine:
             )
             score -= 10
 
-        # Final Score, Tier & Verdict
-        safety_score = max(0, min(100, int(round(score))))
+        # Attach deterministic 3-category classification & provenance metadata to EVERY finding
+        self._enrich_flags_provenance(flags, receipts or [], onchain_security, eval_now)
+
+        # Final Score, Tier, Verdict & Separated StructuredRiskAssessment
+        safety_score = max(0, min(100, round(score)))
         has_uncertainty_warning = bool(
             missing_critical_forensics
             or stale_sources
             or freshness_status == "unknown"
             or mint_status == "unknown"
             or freeze_status == "unknown"
+            or contradiction_detected
         )
+
+        # Separate observed hard risks from pure data-unavailability blocks
+        unknown_only_codes = {
+            "DATA_UNAVAILABLE_SECURITY",
+            "DATA_UNAVAILABLE_FORENSICS",
+            "DATA_FRESHNESS_UNKNOWN",
+            "ONCHAIN_RPC_UNAVAILABLE",
+        }
+        observed_hard_blocks = [code for code in hard_blocks if code not in unknown_only_codes]
+
         if hard_blocks or safety_score < 45:
             risk_tier = RiskTier.CRITICAL if (hard_blocks or safety_score < 30) else RiskTier.HIGH
             verdict = Verdict.BLOCK
+        elif (clock_skew_detected and max_age_seconds is None) or contradiction_detected:
+            risk_tier = RiskTier.HIGH
+            verdict = Verdict.UNKNOWN
         elif safety_score < 72 or has_uncertainty_warning:
             risk_tier = RiskTier.MEDIUM
             verdict = Verdict.CAUTION
@@ -759,15 +1013,93 @@ class ForensicsEngine:
             risk_tier = RiskTier.LOW
             verdict = Verdict.ALLOW
 
+        # Compute separated evidence coverage, confidence, severity, and canonical assessment verdict
+        cg_core = ("token_info", "top_holders", "top_traders", "recent_trades", "ohlcv_1m", "holders_chart")
+        expected_feeds = len(cg_core) + (1 if onchain_security is not None else 0)
+        present_feeds = sum(1 for src in cg_core if src not in missing_set) + (
+            1 if (onchain_security is not None and onchain_security.rpc_verified) else 0
+        )
+        evidence_coverage = round(present_feeds / max(1, expected_feeds), 2)
+
+        observed_cnt = sum(1 for f in flags if f.category == FindingCategory.OBSERVED_RISK)
+        warning_cnt = sum(1 for f in flags if f.category == FindingCategory.WARNING)
+        unknown_cnt = sum(1 for f in flags if f.category == FindingCategory.UNKNOWN)
+
+        if freshness_status != "fresh" or evidence_coverage < 0.6 or contradiction_detected:
+            confidence = "LOW"
+        elif evidence_coverage < 0.85 or unknown_cnt > 0:
+            confidence = "MEDIUM"
+        else:
+            confidence = "HIGH"
+
+        if observed_hard_blocks or (verdict == Verdict.BLOCK and observed_cnt > 0):
+            assessment_verdict = "BLOCK"
+        elif (
+            freshness_status != "fresh"
+            or evidence_coverage < 0.6
+            or contradiction_detected
+            or verdict == Verdict.UNKNOWN
+            or (verdict == Verdict.BLOCK and not observed_hard_blocks)
+        ):
+            assessment_verdict = "UNKNOWN"
+        elif verdict == Verdict.CAUTION:
+            assessment_verdict = "WARN"
+        else:
+            assessment_verdict = "ALLOW"
+
+        sev_rank = {RiskTier.LOW: 0, RiskTier.MEDIUM: 1, RiskTier.HIGH: 2, RiskTier.CRITICAL: 3}
+        max_flag_sev = max((f.severity for f in flags), key=lambda s: sev_rank[s], default=RiskTier.LOW)
+        assessment_severity = max_flag_sev if sev_rank[max_flag_sev] >= sev_rank[risk_tier] else risk_tier
+
+        assessment = StructuredRiskAssessment(
+            verdict=assessment_verdict,
+            severity=assessment_severity,
+            evidence_coverage=evidence_coverage,
+            confidence=confidence,
+            data_freshness=freshness_status.upper(),
+            observed_risk_count=observed_cnt,
+            warning_count=warning_cnt,
+            unknown_count=unknown_cnt,
+            contradiction_detected=contradiction_detected,
+            onchain_rpc_verified=bool(onchain_security and onchain_security.rpc_verified),
+        )
+
+        vol_h1_clean = (
+            pool.volume_h1_usd
+            if (math.isfinite(pool.volume_h1_usd) and pool.volume_h1_usd >= 0.0)
+            else 0.0
+        )
+        vol_m5_clean = (
+            pool.volume_m5_usd
+            if (math.isfinite(pool.volume_m5_usd) and pool.volume_m5_usd >= 0.0)
+            else 0.0
+        )
+        vol_accel: float | None = None
+        if raw_vol24 > 0 and vol_h1_clean > 0:
+            hourly_avg_24h = raw_vol24 / 24.0
+            if hourly_avg_24h > 0:
+                vol_accel = round(vol_h1_clean / hourly_avg_24h, 2)
+
+        pool_age_hours = self._compute_pool_age_hours(pool.pool_created_at, eval_now)
+
         metrics = ForensicMetrics(
             price_usd=pool.base_price_usd,
-            fdv_usd=round(pool.fdv_usd, 2),
+            fdv_usd=round(pool.fdv_usd, 2) if math.isfinite(pool.fdv_usd) else 0.0,
+            market_cap_usd=(
+                round(pool.market_cap_usd, 2)
+                if pool.market_cap_usd is not None and math.isfinite(pool.market_cap_usd)
+                else None
+            ),
             liquidity_usd=round(liq, 2),
-            volume_h1_usd=round(pool.volume_h1_usd, 2),
-            volume_h24_usd=round(pool.volume_h24_usd, 2),
+            volume_m5_usd=round(vol_m5_clean, 2),
+            volume_h1_usd=round(vol_h1_clean, 2),
+            volume_h24_usd=round(raw_vol24, 2),
             volume_to_liquidity_24h=vol_to_liq,
+            volume_acceleration_ratio=vol_accel,
             price_change_h1_pct=round(pool.price_change_h1_pct, 2),
             price_change_h24_pct=round(pool.price_change_h24_pct, 2),
+            buys_h1=pool.buys_h1,
+            sells_h1=pool.sells_h1,
             holder_count=token_info.holder_count,
             top_10_holder_pct=round(token_info.top_10_holder_pct, 3),
             non_lp_top_10_pct=non_lp_top_10_pct,
@@ -781,6 +1113,8 @@ class ForensicsEngine:
             smart_money_realized_pnl_usd=smart_money_pnl,
             ohlcv_1m_volatility_pct=volatility_pct,
             holders_7d_delta_pct=holders_delta_pct,
+            pool_created_at=pool.pool_created_at,
+            pool_age_hours=pool_age_hours,
         )
 
         ordered_ohlcv = sorted(ohlcv_1m, key=lambda c: c.timestamp)[-24:]
@@ -797,6 +1131,7 @@ class ForensicsEngine:
             image_url=token_info.image_url,
             dex=pool.dex,
             pair_name=pool.name,
+            pool_source_endpoint=pool.source_endpoint,
             generated_at=eval_now,
             data_oldest_fetched_at=oldest_fetched_at,
             freshness_status=freshness_status,
@@ -822,9 +1157,106 @@ class ForensicsEngine:
             data_freshness_seconds=max_age_seconds,
             clock_skew_detected=clock_skew_detected,
             receipts=receipts or [],
+            onchain_security=onchain_security,
+            assessment=assessment,
         )
         dossier.dossier_hash = self._hash_dossier(dossier)
         return dossier
+
+    @staticmethod
+    def _enrich_flags_provenance(
+        flags: list[RiskFlag],
+        receipts: list[RawDataReceipt],
+        onchain_security: SolanaTokenSecuritySnapshot | None,
+        eval_now: datetime,
+    ) -> None:
+        """Guarantees every finding has a 3-way category, data source, timestamp, and evidence ref."""
+        unknown_codes = {
+            "DATA_UNAVAILABLE_SECURITY",
+            "DATA_UNAVAILABLE_FORENSICS",
+            "PARTIAL_DATA_UNAVAILABLE",
+            "DATA_FRESHNESS_UNKNOWN",
+            "STALE_MARKET_DATA",
+            "AUTHORITY_STATUS_UNKNOWN",
+            "INVALID_LIQUIDITY_DATA",
+            "ONCHAIN_RPC_UNAVAILABLE",
+        }
+        observed_codes = {
+            "KILL_SWITCH_ACTIVE",
+            "HONEYPOT_DETECTED",
+            "MINT_AUTHORITY_ACTIVE",
+            "FREEZE_AUTHORITY_ACTIVE",
+            "LOW_LIQUIDITY",
+            "WHALE_CONCENTRATION",
+            "SINGLE_WHALE_DOMINANCE",
+            "THIN_HOLDER_BASE",
+            "ZERO_COST_INSIDER_DUMP",
+            "ANOMALOUS_TRADE_FLOW",
+            "TOKEN_2022_PERMANENT_DELEGATE",
+            "TOKEN_2022_DEFAULT_FROZEN",
+            "TOKEN_2022_TRANSFER_HOOK",
+        }
+        source_map: dict[str, tuple[str, str]] = {
+            "KILL_SWITCH_ACTIVE": ("TailGuard PolicyGate", ""),
+            "DATA_UNAVAILABLE_SECURITY": ("CoinGecko /tokens/{addr}/info", "/info"),
+            "DATA_UNAVAILABLE_FORENSICS": ("CoinGecko /top_holders & /top_traders", "top_"),
+            "PARTIAL_DATA_UNAVAILABLE": ("CoinGecko Onchain Telemetry", "/pools"),
+            "DATA_FRESHNESS_UNKNOWN": ("CoinGecko Receipts", ""),
+            "STALE_MARKET_DATA": ("CoinGecko Receipts", ""),
+            "AUTHORITY_STATUS_UNKNOWN": ("CoinGecko /tokens/{addr}/info", "/info"),
+            "HONEYPOT_DETECTED": ("CoinGecko /tokens/{addr}/info", "/info"),
+            "MINT_AUTHORITY_ACTIVE": ("CoinGecko /tokens/{addr}/info", "/info"),
+            "FREEZE_AUTHORITY_ACTIVE": ("CoinGecko /tokens/{addr}/info", "/info"),
+            "INVALID_LIQUIDITY_DATA": ("CoinGecko /pools", "pools"),
+            "LOW_LIQUIDITY": ("CoinGecko /pools", "pools"),
+            "EXTREME_VOLUME_TO_LIQ": ("CoinGecko /pools", "pools"),
+            "WHALE_CONCENTRATION": ("CoinGecko /top_holders", "top_holders"),
+            "HIGH_CAP_CUSTODY_CONCENTRATION": ("CoinGecko /top_holders", "top_holders"),
+            "SINGLE_WHALE_DOMINANCE": ("CoinGecko /top_holders", "top_holders"),
+            "THIN_HOLDER_BASE": ("CoinGecko /tokens/{addr}/info", "/info"),
+            "ZERO_COST_INSIDER_DUMP": ("CoinGecko /top_traders", "top_traders"),
+            "ZERO_COST_SELLERS_PRESENT": ("CoinGecko /top_traders", "top_traders"),
+            "ANOMALOUS_TRADE_FLOW": ("CoinGecko /pools/{pool}/trades", "/trades"),
+            "EXTREME_1M_VOLATILITY": ("CoinGecko /pools/{pool}/ohlcv/minute", "/ohlcv"),
+            "LOW_GT_SCORE": ("CoinGecko /tokens/{addr}/info", "/info"),
+            "HOLDER_EXODUS": ("CoinGecko /holders_chart", "holders_chart"),
+        }
+
+        def _match_receipt(needle: str) -> RawDataReceipt | None:
+            if not receipts:
+                return None
+            if needle:
+                for r in receipts:
+                    if needle in r.endpoint:
+                        return r
+            return receipts[0]
+
+        for flag in flags:
+            if flag.code in unknown_codes:
+                flag.category = FindingCategory.UNKNOWN
+            elif flag.code in observed_codes or flag.hard_block:
+                if flag.code != "SOURCE_CONTRADICTION_AUTHORITY":
+                    flag.category = FindingCategory.OBSERVED_RISK
+            elif flag.code != "SOURCE_CONTRADICTION_AUTHORITY" and not flag.code.startswith("TOKEN_2022_"):
+                flag.category = FindingCategory.WARNING
+
+            if flag.code in ("MINT_AUTHORITY_ACTIVE", "FREEZE_AUTHORITY_ACTIVE") and onchain_security and onchain_security.rpc_verified:
+                flag.data_source = "Solana RPC (getAccountInfo) + CoinGecko /tokens/{addr}/info"
+                flag.observed_at = onchain_security.fetched_at
+                flag.evidence_ref = onchain_security.evidence_ref
+                continue
+
+            if flag.code in source_map:
+                src_label, needle = source_map[flag.code]
+                flag.data_source = src_label
+                rcpt = _match_receipt(needle)
+                if flag.observed_at is None:
+                    flag.observed_at = rcpt.fetched_at if rcpt else eval_now
+                if flag.evidence_ref is None and rcpt is not None:
+                    flag.evidence_ref = f"sha256:{rcpt.sha256_prefix}"
+            else:
+                if flag.observed_at is None:
+                    flag.observed_at = eval_now
 
     @staticmethod
     def _authority_status(val: str | bool | None, *, source_missing: bool = False) -> str:
@@ -863,6 +1295,24 @@ class ForensicsEngine:
         if not math.isfinite(swing_pct):
             return 0.0
         return round(swing_pct, 2)
+
+    @staticmethod
+    def _compute_pool_age_hours(pool_created_at: str | None, eval_now: datetime) -> float | None:
+        if not pool_created_at:
+            return None
+        try:
+            cleaned = pool_created_at.strip().replace("Z", "+00:00")
+            created_dt = datetime.fromisoformat(cleaned)
+            if created_dt.tzinfo is None:
+                created_dt = created_dt.replace(tzinfo=UTC)
+            else:
+                created_dt = created_dt.astimezone(UTC)
+            delta_hours = (eval_now - created_dt).total_seconds() / 3600.0
+            if not math.isfinite(delta_hours) or delta_hours < 0:
+                return None
+            return round(delta_hours, 2)
+        except (ValueError, TypeError):
+            return None
 
     @staticmethod
     def _compute_holders_delta(chart: list[tuple[str, int]] | None) -> float | None:

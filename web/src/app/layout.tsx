@@ -17,9 +17,9 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TailGuard | Guarded Long-Tail Swap and Forensics on Solana",
+  title: "TailGuard | Evidence-Grounded Solana AI Agent",
   description:
-    "Pre-flight CoinGecko Analyst forensics, policy-gated Jupiter swaps, RWA auto-hedging, Solana Blinks, Anchor PolicyGuard, and x402 dossiers.",
+    "Evidence-grounded risk intelligence and policy enforcement for autonomous Solana agents. Discover long-tail assets, investigate on-chain evidence, and enforce policy before transactions.",
   icons: {
     icon: "/brand/favicon.png",
     apple: "/brand/app-icon-192.png",

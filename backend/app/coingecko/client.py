@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -28,7 +28,7 @@ from app.config import settings
 
 
 class _CacheEntry:
-    __slots__ = ("value", "receipt", "expires_at")
+    __slots__ = ("expires_at", "receipt", "value")
 
     def __init__(self, value: Any, receipt: RawDataReceipt, ttl: float) -> None:
         self.value = value
@@ -56,6 +56,7 @@ class CoinGeckoAnalystClient:
         self._timeout = httpx.Timeout(timeout_seconds)
         self._client: httpx.AsyncClient | None = None
         self._cache: dict[str, _CacheEntry] = {}
+        self._inflight: dict[str, asyncio.Task[tuple[Any, RawDataReceipt]]] = {}
         self._semaphore = asyncio.Semaphore(8)
 
     async def _get_client(self) -> httpx.AsyncClient:
@@ -71,6 +72,18 @@ class CoinGeckoAnalystClient:
         if self._client is not None and not self._client.is_closed:
             await self._client.aclose()
 
+    @staticmethod
+    def _retry_after_seconds(resp: httpx.Response, attempt: int) -> float:
+        raw = resp.headers.get("Retry-After")
+        if raw:
+            try:
+                parsed = float(raw.strip())
+                if parsed > 0:
+                    return min(5.0, max(0.5, parsed))
+            except ValueError:
+                pass
+        return 0.8 * (attempt + 1)
+
     async def _request(
         self,
         path: str,
@@ -83,40 +96,58 @@ class CoinGeckoAnalystClient:
         if cached and cached.expires_at > now:
             return cached.value, cached.receipt
 
-        client = await self._get_client()
-        last_exc: Exception | None = None
+        inflight = self._inflight.get(cache_key)
+        if inflight is not None and not inflight.done():
+            return await inflight
 
-        async with self._semaphore:
-            for attempt in range(3):
-                t0 = time.perf_counter()
-                try:
-                    resp = await client.get(path, params=params)
-                    ms = (time.perf_counter() - t0) * 1000
-                    if resp.status_code == 429:
-                        await asyncio.sleep(0.8 * (attempt + 1))
-                        continue
-                    resp.raise_for_status()
-                    payload = resp.json()
-                    digest = hashlib.sha256(resp.content).hexdigest()[:16]
-                    receipt = RawDataReceipt(
-                        endpoint=path,
-                        fetched_at=datetime.now(timezone.utc),
-                        sha256_prefix=digest,
-                        status_code=resp.status_code,
-                        latency_ms=round(ms, 1),
-                    )
-                    self._cache[cache_key] = _CacheEntry(payload, receipt, ttl)
-                    return payload, receipt
-                except httpx.HTTPStatusError as exc:
-                    if exc.response.status_code < 500:
-                        raise
-                    last_exc = exc
-                    await asyncio.sleep(0.5 * (attempt + 1))
-                except httpx.RequestError as exc:
-                    last_exc = exc
-                    await asyncio.sleep(0.5 * (attempt + 1))
+        async def _execute() -> tuple[Any, RawDataReceipt]:
+            client = await self._get_client()
+            last_exc: Exception | None = None
 
-        raise RuntimeError(f"CoinGecko request failed for {path}: {last_exc}")
+            async with self._semaphore:
+                for attempt in range(3):
+                    t0 = time.perf_counter()
+                    try:
+                        resp = await client.get(path, params=params)
+                        ms = (time.perf_counter() - t0) * 1000
+                        if resp.status_code == 429:
+                            last_exc = httpx.HTTPStatusError(
+                                "CoinGecko HTTP 429 rate limited",
+                                request=resp.request,
+                                response=resp,
+                            )
+                            await asyncio.sleep(self._retry_after_seconds(resp, attempt))
+                            continue
+                        resp.raise_for_status()
+                        payload = resp.json()
+                        digest = hashlib.sha256(resp.content).hexdigest()[:16]
+                        receipt = RawDataReceipt(
+                            endpoint=path,
+                            fetched_at=datetime.now(UTC),
+                            sha256_prefix=digest,
+                            status_code=resp.status_code,
+                            latency_ms=round(ms, 1),
+                        )
+                        self._cache[cache_key] = _CacheEntry(payload, receipt, ttl)
+                        return payload, receipt
+                    except httpx.HTTPStatusError as exc:
+                        if exc.response.status_code < 500:
+                            raise
+                        last_exc = exc
+                        await asyncio.sleep(0.5 * (attempt + 1))
+                    except httpx.RequestError as exc:
+                        last_exc = exc
+                        await asyncio.sleep(0.5 * (attempt + 1))
+
+            raise RuntimeError(f"CoinGecko request failed for {path}: {last_exc}")
+
+        task = asyncio.create_task(_execute())
+        self._inflight[cache_key] = task
+        try:
+            return await task
+        finally:
+            if self._inflight.get(cache_key) is task:
+                self._inflight.pop(cache_key, None)
 
     # ------------------------------------------------------------------
     # Solana Onchain Pools, Trades, & OHLCV

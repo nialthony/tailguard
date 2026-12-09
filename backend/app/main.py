@@ -12,24 +12,71 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.agent.scout import AdversarialResult, ScoutReport, TailGuardScout
+from app.agent.policy_gate import PolicyGate, TradeProposal
+from app.agent.scout import (
+    REDTEAM_SCENARIO_CATALOG,
+    AdversarialResult,
+    ScoutReport,
+    TailGuardScout,
+)
+from app.agent.workflow import (
+    AgentDecisionLog,
+    AgentWorkflowRequest,
+    AutonomousAgentWorkflow,
+    HumanApprovalRequest,
+)
 from app.config import settings
-from app.engine.forensics import MAX_ALLOWED_SLIPPAGE_BPS, PolicyThresholds
+from app.engine.forensics import MAX_ALLOWED_SLIPPAGE_BPS, PolicyThresholds, Verdict
+from app.engine.history import (
+    HistoricalRiskTimeline,
+    build_historical_timeline,
+    record_dossier_snapshot,
+)
+from app.engine.judge_mode import (
+    JudgeModeRunner,
+    JudgeRunRequest,
+    JudgeScenarioMetadata,
+    JudgeScenarioResult,
+)
+from app.engine.radar import (
+    IntelligenceRadarEngine,
+    OpportunityWeights,
+    RadarFeedResponse,
+    RadarFilter,
+)
+from app.engine.simulator import (
+    TradeRiskSimulator,
+    TradeSimulationRequest,
+    TradeSimulationResult,
+)
 from app.security import (
     SecurityHeadersMiddleware,
     SlidingWindowRateLimiter,
     sanitize_error_message,
     validate_solana_pubkey,
+    verify_admin_token,
 )
 from app.solana.anchor_guard import AnchorPolicyClient, AnchorPolicyState, UnsignedAnchorTx
 from app.solana.blinks import ACTIONS_HEADERS, build_blinks_router
 from app.solana.jupiter import GuardedSwapResult, JupiterRouter
 from app.solana.x402 import UnsignedX402PaymentTx, X402Gate
+from app.storage import TailGuardStore
 
-scout = TailGuardScout()
+store = TailGuardStore()
+scout = TailGuardScout(policy_gate=PolicyGate(store=store))
+radar_engine = IntelligenceRadarEngine()
 jupiter = JupiterRouter()
+trade_simulator = TradeRiskSimulator(jupiter=jupiter)
 anchor_client = AnchorPolicyClient()
-x402_gate = X402Gate()
+x402_gate = X402Gate(store=store)
+agent_workflow = AutonomousAgentWorkflow(
+    scout=scout,
+    radar=radar_engine,
+    simulator=trade_simulator,
+    anchor_client=anchor_client,
+    store=store,
+)
+judge_runner = JudgeModeRunner(scout=scout, simulator=trade_simulator)
 rate_limiter = SlidingWindowRateLimiter(max_requests=40, window_seconds=60)
 
 
@@ -210,6 +257,7 @@ async def health() -> dict[str, Any]:
         "max_trade_size_usd": scout.policy_gate.policy.max_trade_size_usd,
         "max_slippage_bps": scout.policy_gate.policy.max_slippage_bps,
         "max_data_age_seconds": scout.policy_gate.policy.max_data_age_seconds,
+        "persistence_mode": store.persistence_mode,
         "last_scan_at": scout.last_scan_at.isoformat() if scout.last_scan_at else None,
         "feed_size": len(scout.latest_feed),
     }
@@ -256,6 +304,47 @@ async def mcp_query(req: McpQueryRequest, request: Request) -> dict[str, Any]:
         ) from exc
 
 
+@app.get("/api/v1/radar/discover", response_model=RadarFeedResponse)
+async def radar_discover(
+    request: Request,
+    filter: RadarFilter = Query(default=RadarFilter.ALL),
+    refresh: bool = Query(default=False),
+    limit: int = Query(default=8, ge=1, le=12),
+    w_market_activity: int = Query(default=20, ge=0, le=100),
+    w_liquidity_quality: int = Query(default=20, ge=0, le=100),
+    w_holder_dynamics: int = Query(default=15, ge=0, le=100),
+    w_wallet_distribution: int = Query(default=15, ge=0, le=100),
+    w_trading_behavior: int = Query(default=15, ge=0, le=100),
+    w_data_reliability: int = Query(default=15, ge=0, le=100),
+) -> RadarFeedResponse:
+    """Evidence-based Long-Tail Intelligence Radar with configurable Opportunity Score & 7 filters."""
+    try:
+        weights = OpportunityWeights(
+            market_activity=w_market_activity,
+            liquidity_quality=w_liquidity_quality,
+            holder_dynamics=w_holder_dynamics,
+            wallet_distribution=w_wallet_distribution,
+            trading_behavior=w_trading_behavior,
+            data_reliability=w_data_reliability,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if refresh or not scout.latest_feed:
+        rate_limiter.check(request, bucket="scout")
+        try:
+            reports = await scout.scan_solana_long_tail(limit=limit, use_llm=False)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"CoinGecko radar scan failed: {sanitize_error_message(exc)}",
+            ) from exc
+    else:
+        reports = scout.latest_feed[:limit]
+
+    return radar_engine.build_radar_feed(reports, active_filter=filter, weights=weights)
+
+
 @app.get("/api/v1/scout/feed", response_model=list[ScoutReport])
 async def get_scout_feed(
     request: Request,
@@ -275,24 +364,185 @@ async def get_scout_feed(
     return scout.latest_feed[:limit]
 
 
+@app.get("/api/v1/judge/scenarios", response_model=list[JudgeScenarioMetadata])
+async def list_judge_scenarios() -> list[JudgeScenarioMetadata]:
+    """Phase 5: List the 3 reproducible 60-second Judge Mode scenarios."""
+    return judge_runner.list_scenarios()
+
+
+@app.post("/api/v1/judge/run", response_model=JudgeScenarioResult)
+async def run_judge_scenario(req: JudgeRunRequest, request: Request) -> JudgeScenarioResult:
+    """Phase 5: Execute Judge Mode Scenario A, B, or C with strict live-vs-fixture labeling."""
+    if req.use_live_data:
+        rate_limiter.check(request, bucket="judge_live")
+    try:
+        return await judge_runner.run(req)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Judge scenario failed: {sanitize_error_message(exc)}",
+        ) from exc
+
+
+@app.post("/api/v1/agent/run", response_model=AgentDecisionLog)
+async def run_autonomous_agent(
+    req: AgentWorkflowRequest, request: Request
+) -> AgentDecisionLog:
+    """Phase 4: Execute the controlled 10-stage evidence-grounded AI agent workflow."""
+    rate_limiter.check(request, bucket="agent")
+    if req.token_address and req.token_address.strip():
+        req = req.model_copy(
+            update={"token_address": validate_solana_pubkey(req.token_address, "token_address")}
+        )
+    wallet_pk = (
+        validate_solana_pubkey(req.wallet_address, "wallet_address")
+        if req.wallet_address.strip()
+        else ""
+    )
+    req = req.model_copy(update={"wallet_address": wallet_pk})
+    request_gate = await anchor_client.resolve_request_policy_gate(scout.policy_gate, wallet_pk)
+    try:
+        return await agent_workflow.run(req, request_gate=request_gate)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Autonomous agent workflow failed: {sanitize_error_message(exc)}",
+        ) from exc
+
+
+@app.get("/api/v1/decisions", response_model=list[AgentDecisionLog])
+async def list_decision_logs(
+    token_mint: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=50),
+) -> list[AgentDecisionLog]:
+    mint = validate_solana_pubkey(token_mint, "token_mint") if token_mint and token_mint.strip() else None
+    rows = store.list_decision_logs(token_mint=mint, limit=limit)
+    return [AgentDecisionLog.model_validate(r) for r in rows]
+
+
+@app.get("/api/v1/decisions/{decision_id}", response_model=AgentDecisionLog)
+async def get_decision_log(decision_id: str) -> AgentDecisionLog:
+    raw = store.get_decision_log(decision_id.strip())
+    if not raw:
+        raise HTTPException(status_code=404, detail=f"Decision log {decision_id} not found.")
+    return AgentDecisionLog.model_validate(raw)
+
+
+@app.post("/api/v1/decisions/{decision_id}/approval", response_model=AgentDecisionLog)
+async def record_decision_approval(
+    decision_id: str,
+    req: HumanApprovalRequest,
+    request: Request,
+) -> AgentDecisionLog:
+    rate_limiter.check(request, bucket="agent")
+    try:
+        return await agent_workflow.record_human_approval(decision_id.strip(), req)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid signature: {exc}") from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to record approval/verify tx: {sanitize_error_message(exc)}",
+        ) from exc
+
+
+@app.post("/api/v1/simulate/trade", response_model=TradeSimulationResult)
+async def simulate_trade_risk(
+    req: TradeSimulationRequest, request: Request
+) -> TradeSimulationResult:
+    """Phase 3: Position-level What-If Trade Risk Simulator (never executes a swap)."""
+    rate_limiter.check(request, bucket="simulate")
+    mint = validate_solana_pubkey(req.token_address, "token_address")
+    wallet_pk = (
+        validate_solana_pubkey(req.wallet_address, "wallet_address")
+        if req.wallet_address.strip()
+        else ""
+    )
+    if req.quote_currency.strip().upper() not in ("USDC", "USD"):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported quote_currency. Supported quote currencies: USDC, USD.",
+        )
+
+    request_gate = await anchor_client.resolve_request_policy_gate(scout.policy_gate, wallet_pk)
+    policy_for_inspect = request_gate.policy
+    if req.min_liquidity_usd is not None:
+        policy_for_inspect = policy_for_inspect.model_copy(
+            update={"min_liquidity_usd": max(5_000.0, float(req.min_liquidity_usd))}
+        )
+        request_gate = request_gate.for_request(policy=policy_for_inspect)
+
+    try:
+        report = await scout.inspect_token_address(
+            mint,
+            trade_amount_usd=req.amount_usd,
+            slippage_bps=req.max_slippage_bps,
+            use_llm=False,
+            include_rwa=False,
+            policy_override=policy_for_inspect,
+            policy_gate_override=request_gate,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Forensics inspection failed: {sanitize_error_message(exc)}",
+        ) from exc
+
+    return await trade_simulator.simulate(
+        dossier=report.dossier,
+        policy_gate=request_gate,
+        amount_usd=req.amount_usd,
+        max_slippage_bps=req.max_slippage_bps,
+        max_acceptable_risk=req.max_acceptable_risk,
+        quote_currency=req.quote_currency,
+        min_liquidity_override=req.min_liquidity_usd,
+        wallet_address=wallet_pk,
+        grounding=report.grounding_audit,
+        include_jupiter_quote=req.include_jupiter_quote,
+    )
+
+
 @app.post("/api/v1/inspect/token", response_model=ScoutReport)
 async def inspect_token(req: InspectTokenRequest, request: Request) -> ScoutReport:
     rate_limiter.check(request, bucket="inspect")
     mint = validate_solana_pubkey(req.token_address, "token_address")
     try:
-        return await scout.inspect_token_address(
+        report = await scout.inspect_token_address(
             mint,
             user_prompt=req.user_prompt,
             trade_amount_usd=req.trade_amount_usd,
             slippage_bps=req.slippage_bps,
             use_llm=req.use_llm,
         )
+        try:
+            record_dossier_snapshot(store, report.dossier, observation_type="live_observation")
+        except Exception:
+            pass
+        return report
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=502, detail=f"Token inspection failed: {sanitize_error_message(exc)}"
         ) from exc
+
+
+@app.get("/api/v1/history/{token_address}", response_model=HistoricalRiskTimeline)
+async def get_token_risk_history(
+    token_address: str,
+    limit: int = Query(default=30, ge=1, le=100),
+) -> HistoricalRiskTimeline:
+    """Phase 6 (Section 7): Genuine persisted forensic snapshots & verdict transitions."""
+    mint = validate_solana_pubkey(token_address, "token_address")
+    return build_historical_timeline(store, mint, limit=limit)
 
 
 @app.get("/api/v1/wallet/{wallet_address}/pnl")
@@ -376,20 +626,9 @@ async def prepare_guarded_swap(req: SwapPrepareRequest, request: Request) -> Gua
     mint = validate_solana_pubkey(req.token_address, "token_address")
     user_pk = validate_solana_pubkey(req.user_public_key, "user_public_key") if req.user_public_key.strip() else ""
 
-    # If user connected a wallet with an initialized Devnet PolicyConfig PDA, sync live onchain rules!
-    if user_pk:
-        onchain_state = await anchor_client.fetch_policy_state(user_pk)
-        if onchain_state.onchain_exists:
-            synced = scout.policy_gate.policy.model_copy(
-                update={
-                    "max_trade_size_usd": onchain_state.max_trade_usd or scout.policy_gate.policy.max_trade_size_usd,
-                    "daily_spend_cap_usd": onchain_state.daily_spend_cap_usd or scout.policy_gate.policy.daily_spend_cap_usd,
-                    "min_liquidity_usd": onchain_state.min_liquidity_usd if onchain_state.min_liquidity_usd is not None else scout.policy_gate.policy.min_liquidity_usd,
-                    "max_top10_non_lp_pct": onchain_state.max_top10_pct or scout.policy_gate.policy.max_top10_non_lp_pct,
-                    "kill_switch_active": bool(onchain_state.kill_switch),
-                }
-            )
-            scout.policy_gate.update_policy(synced)
+    # Build an isolated request-scoped PolicyGate merged with caller's Devnet PolicyConfig PDA
+    # (never mutates global scout.policy_gate across users).
+    request_gate = await anchor_client.resolve_request_policy_gate(scout.policy_gate, user_pk)
 
     try:
         report = await scout.inspect_token_address(
@@ -398,6 +637,9 @@ async def prepare_guarded_swap(req: SwapPrepareRequest, request: Request) -> Gua
             trade_amount_usd=req.amount_usd,
             slippage_bps=req.slippage_bps,
             use_llm=bool(req.user_prompt),
+            include_rwa=(req.side == "hedge"),
+            policy_override=request_gate.policy,
+            policy_gate_override=request_gate,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
@@ -408,7 +650,7 @@ async def prepare_guarded_swap(req: SwapPrepareRequest, request: Request) -> Gua
 
     output_override = report.hedge.target_solana_mint if req.side == "hedge" else None
     return await jupiter.prepare_guarded_swap(
-        policy_gate=scout.policy_gate,
+        policy_gate=request_gate,
         dossier=report.dossier,
         amount_usd=req.amount_usd,
         user_public_key=user_pk,
@@ -473,19 +715,58 @@ async def build_anchor_kill_switch_tx(req: AnchorKillSwitchTxRequest) -> Unsigne
 
 
 @app.post("/api/v1/solana/anchor/audit-tx", response_model=UnsignedAnchorTx)
-async def build_anchor_audit_tx(req: AnchorAuditTxRequest) -> UnsignedAnchorTx:
+async def build_anchor_audit_tx(req: AnchorAuditTxRequest, request: Request) -> UnsignedAnchorTx:
+    rate_limiter.check(request, bucket="anchor")
     owner_pk = validate_solana_pubkey(req.owner, "owner")
     mint = validate_solana_pubkey(req.token_address, "token_address")
+    request_gate = await anchor_client.resolve_request_policy_gate(scout.policy_gate, owner_pk)
     try:
-        report = await scout.inspect_token_address(mint, use_llm=False)
-        return await anchor_client.build_record_audit_tx(
-            owner=owner_pk,
-            dossier=report.dossier,
-            trade_amount_usd=req.trade_amount_usd,
-            is_defensive_hedge=req.is_defensive_hedge,
+        report = await scout.inspect_token_address(
+            mint,
+            trade_amount_usd=max(1.0, req.trade_amount_usd),
+            use_llm=False,
+            policy_override=request_gate.policy,
+            policy_gate_override=request_gate,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=sanitize_error_message(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Forensics inspection failed: {sanitize_error_message(exc)}",
+        ) from exc
+
+    dossier = report.dossier
+    # Building `log_blocked_audit` (immutable proof of a BLOCK) is always allowed for non-hedge logs.
+    # Building `validate_and_record_execution` MUST pass PolicyGate first (cannot bypass kill-switch,
+    # stale data, or spend caps via direct API calls).
+    will_record_execution = (dossier.verdict not in (Verdict.BLOCK, Verdict.UNKNOWN)) or req.is_defensive_hedge
+    if will_record_execution:
+        decision = request_gate.evaluate_trade(
+            TradeProposal(
+                token_address=dossier.token_address,
+                pool_address=dossier.pool_address,
+                side="hedge" if req.is_defensive_hedge else "buy",
+                amount_usd=max(0.01, req.trade_amount_usd),
+                wallet_address=owner_pk,
+                slippage_bps=100,
+            ),
+            dossier,
+            report.grounding_audit,
+        )
+        if not decision.approved:
+            raise HTTPException(
+                status_code=403,
+                detail=f"BLOCKED by TailGuard PolicyGate: {'; '.join(decision.reasons)}",
+            )
+
+    try:
+        return await anchor_client.build_record_audit_tx(
+            owner=owner_pk,
+            dossier=dossier,
+            trade_amount_usd=req.trade_amount_usd,
+            is_defensive_hedge=req.is_defensive_hedge,
+        )
     except Exception as exc:
         raise HTTPException(
             status_code=400,
@@ -580,25 +861,53 @@ async def get_policy() -> PolicyThresholds:
 
 
 @app.put("/api/v1/policy", response_model=PolicyThresholds)
-async def update_policy(policy: PolicyThresholds) -> PolicyThresholds:
+async def update_policy(
+    policy: PolicyThresholds,
+    request: Request,
+    x_admin_token: str | None = Header(default=None, alias="X-TailGuard-Admin-Token"),
+) -> PolicyThresholds:
+    rate_limiter.check(request, bucket="policy")
+    verify_admin_token(x_admin_token, settings.policy_admin_token)
     # Enforce hard safety floors so offchain policy cannot be weakened to disable security
     if policy.min_liquidity_usd < 5_000:
         raise HTTPException(status_code=400, detail="min_liquidity_usd cannot be lowered below $5,000.")
     if policy.max_top10_non_lp_pct > 75.0:
         raise HTTPException(status_code=400, detail="max_top10_non_lp_pct cannot exceed 75%.")
-    if policy.max_trade_size_usd > 50_000:
-        raise HTTPException(status_code=400, detail="max_trade_size_usd cannot exceed $50,000.")
+    if policy.max_trade_size_usd <= 0 or policy.max_trade_size_usd > 50_000:
+        raise HTTPException(status_code=400, detail="max_trade_size_usd must be between $1 and $50,000.")
+    if policy.daily_spend_cap_usd < policy.max_trade_size_usd:
+        raise HTTPException(
+            status_code=400,
+            detail="daily_spend_cap_usd must be greater than or equal to max_trade_size_usd.",
+        )
     if policy.max_slippage_bps > MAX_ALLOWED_SLIPPAGE_BPS or policy.max_slippage_bps < 10:
         raise HTTPException(
             status_code=400,
             detail=f"max_slippage_bps must be between 10 and {MAX_ALLOWED_SLIPPAGE_BPS} (5.0%).",
         )
+    if policy.max_data_age_seconds < 30 or policy.max_data_age_seconds > 600:
+        raise HTTPException(
+            status_code=400,
+            detail="max_data_age_seconds must be between 30 and 600 seconds.",
+        )
     return scout.policy_gate.update_policy(policy)
 
 
 @app.post("/api/v1/policy/kill-switch", response_model=PolicyThresholds)
-async def toggle_kill_switch(req: KillSwitchRequest) -> PolicyThresholds:
+async def toggle_kill_switch(
+    req: KillSwitchRequest,
+    request: Request,
+    x_admin_token: str | None = Header(default=None, alias="X-TailGuard-Admin-Token"),
+) -> PolicyThresholds:
+    rate_limiter.check(request, bucket="policy")
+    verify_admin_token(x_admin_token, settings.policy_admin_token)
     return scout.policy_gate.set_kill_switch(req.active)
+
+
+@app.get("/api/v1/redteam/scenarios")
+async def list_redteam_scenarios() -> list[dict[str, str]]:
+    """List all 10 deterministic simulated Red-Team security scenarios."""
+    return REDTEAM_SCENARIO_CATALOG
 
 
 @app.post("/api/v1/redteam/simulate", response_model=AdversarialResult)

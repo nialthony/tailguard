@@ -21,6 +21,7 @@ const VERDICT_STYLE: Record<Verdict, string> = {
   ALLOW: "border-[#14F195]/30 bg-[#0F2A21] text-[#14F195]",
   CAUTION: "border-[#F59E0B]/35 bg-[#271E0F] text-[#FCD34D]",
   BLOCK: "border-[#F43F5E]/35 bg-[#2A1219] text-[#FDA4AF]",
+  UNKNOWN: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
 };
 
 interface ExploreTabProps {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -26,7 +26,7 @@ class JupiterQuote(BaseModel):
     out_amount_ui: float | None = None
     price_impact_pct: float = 0.0
     slippage_bps: int = 100
-    quoted_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    quoted_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     route_labels: list[str] = []
     raw_quote: dict[str, Any] = {}
 
@@ -84,7 +84,7 @@ class JupiterRouter:
             out_amount=str(data.get("outAmount", "0")),
             price_impact_pct=round(impact * 100.0 if abs(impact) < 1 else impact, 4),
             slippage_bps=slippage_bps,
-            quoted_at=datetime.now(timezone.utc),
+            quoted_at=datetime.now(UTC),
             route_labels=route_labels,
             raw_quote=data,
         )
@@ -140,7 +140,7 @@ class JupiterRouter:
             )
 
         # USDC has 6 decimals -> amount_usd * 1_000_000
-        amount_atomic = max(1, int(round(amount_usd * 1_000_000)))
+        amount_atomic = max(1, round(amount_usd * 1_000_000))
         input_mint = USDC_MINT
         output_mint = output_mint_override or dossier.token_address
 

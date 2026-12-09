@@ -6,8 +6,8 @@ import base64
 import hashlib
 import json
 import time
-from datetime import datetime, timezone
-from typing import Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import BaseModel
@@ -19,6 +19,9 @@ from solders.system_program import TransferParams, transfer
 from solders.transaction import VersionedTransaction
 
 from app.config import settings
+
+if TYPE_CHECKING:
+    from app.storage import TailGuardStore
 
 SOLANA_USDC_MINT_MAINNET = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
 SOLANA_USDC_MINT_DEVNET = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
@@ -83,6 +86,7 @@ class X402Gate:
         price_usdc: float | None = None,
         cluster: str | None = None,
         rpc_url: str | None = None,
+        store: TailGuardStore | None = None,
     ) -> None:
         self.receiver_wallet = (
             receiver_wallet or settings.x402_receiver_wallet or DEFAULT_DEVNET_TREASURY
@@ -90,6 +94,7 @@ class X402Gate:
         self.price_usdc = price_usdc if price_usdc is not None else settings.x402_price_usdc
         self.cluster = cluster or settings.solana_cluster
         self.rpc_url = rpc_url or settings.solana_rpc_url
+        self._store = store
         self._used_signatures: set[str] = set()
 
     @property
@@ -182,7 +187,9 @@ class X402Gate:
         except Exception:
             return False, None, "Malformed Base58 Solana transaction signature."
 
-        if tx_sig in self._used_signatures:
+        if tx_sig in self._used_signatures or (
+            self._store is not None and self._store.is_x402_redeemed(tx_sig)
+        ):
             return False, None, "Replay rejected: Solana transaction signature already redeemed."
 
         ok, receipt, reason = await self._verify_onchain_settlement(tx_sig)
@@ -190,6 +197,8 @@ class X402Gate:
             return False, None, reason
 
         self._used_signatures.add(tx_sig)
+        if self._store is not None:
+            self._store.mark_x402_redeemed(tx_sig)
         return True, receipt, reason
 
     async def _fetch_transaction(self, tx_sig: str) -> dict[str, Any] | None:
@@ -325,7 +334,7 @@ class X402Gate:
         amount_settled: str,
         slot: int,
     ) -> X402PaymentReceipt:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         digest = hashlib.sha256(
             f"{tx_sig}:{payer}:{amount_settled}:{self.receiver_wallet}".encode()
         ).hexdigest()[:20]

@@ -5,11 +5,11 @@ from app.agent.reasoner import GeminiReasoner
 from app.agent.scout import ScoutReport, TailGuardScout
 
 __all__ = [
+    "GeminiReasoner",
     "PolicyDecision",
     "PolicyGate",
-    "TradeProposal",
-    "GeminiReasoner",
     "ScoutReport",
     "TailGuardScout",
+    "TradeProposal",
 ]
 

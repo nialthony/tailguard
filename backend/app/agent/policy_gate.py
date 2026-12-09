@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +17,9 @@ from app.engine.forensics import (
     Verdict,
 )
 from app.engine.grounding import GroundingAuditResult
+
+if TYPE_CHECKING:
+    from app.storage import TailGuardStore
 
 
 class TradeProposal(BaseModel):
@@ -52,16 +56,26 @@ class PolicyGate:
     unless CoinGecko forensic metrics, grounding audit, and spend caps ALL pass.
     """
 
-    def __init__(self, policy: PolicyThresholds | None = None) -> None:
+    def __init__(
+        self,
+        policy: PolicyThresholds | None = None,
+        store: TailGuardStore | None = None,
+    ) -> None:
         self.policy = policy or PolicyThresholds()
+        self._store = store
         self._daily_spend_by_date: dict[str, float] = {}
 
     def _today_key(self) -> str:
-        return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        return datetime.now(UTC).strftime("%Y-%m-%d")
 
     @property
     def daily_spent_usd(self) -> float:
-        return round(self._daily_spend_by_date.get(self._today_key(), 0.0), 2)
+        key = self._today_key()
+        mem = self._daily_spend_by_date.get(key, 0.0)
+        if self._store is not None:
+            persisted = self._store.get_daily_spend(key, "global")
+            return round(max(mem, persisted), 2)
+        return round(mem, 2)
 
     def update_policy(self, new_policy: PolicyThresholds) -> PolicyThresholds:
         self.policy = new_policy
@@ -71,13 +85,30 @@ class PolicyGate:
         self.policy = self.policy.model_copy(update={"kill_switch_active": active})
         return self.policy
 
-    def record_execution(self, amount_usd: float) -> float:
+    def record_execution(self, amount_usd: float, wallet_key: str = "global") -> float:
         key = self._today_key()
         self._daily_spend_by_date[key] = self._daily_spend_by_date.get(key, 0.0) + amount_usd
+        if self._store is not None:
+            return self._store.add_daily_spend(key, amount_usd, wallet_key=wallet_key)
         return self.daily_spent_usd
 
     def reset_daily_spend(self) -> None:
         self._daily_spend_by_date[self._today_key()] = 0.0
+
+    def for_request(
+        self,
+        policy: PolicyThresholds | None = None,
+        *,
+        onchain_daily_spent_usd: float | None = None,
+    ) -> PolicyGate:
+        """Create an isolated request-scoped PolicyGate without mutating the global singleton."""
+        scoped = PolicyGate(policy=policy or self.policy.model_copy())
+        today = self._today_key()
+        baseline_spent = self.daily_spent_usd
+        if onchain_daily_spent_usd is not None and math.isfinite(onchain_daily_spent_usd):
+            baseline_spent = max(baseline_spent, max(0.0, float(onchain_daily_spent_usd)))
+        scoped._daily_spend_by_date[today] = baseline_spent
+        return scoped
 
     def evaluate_trade(
         self,
@@ -114,11 +145,24 @@ class PolicyGate:
             if dossier.verdict == Verdict.BLOCK:
                 block_detail = ", ".join(dossier.hard_block_reasons) or f"safety_score={dossier.safety_score}"
                 reasons.append(f"FORENSICS_BLOCK: Token blocked by CoinGecko forensics ({block_detail}).")
+            elif dossier.verdict == Verdict.UNKNOWN:
+                reasons.append(
+                    "UNKNOWN_RISK_BLOCK: Risk status is UNKNOWN due to missing, stale, or contradictory evidence. "
+                    "Execution fails closed."
+                )
             elif dossier.verdict == Verdict.CAUTION:
                 warn_codes = ", ".join(f.title for f in dossier.flags[:4]) or "elevated risk"
                 warnings.append(
                     f"Confirmation required: forensic checks raised warnings ({warn_codes}). "
                     "Review findings and consider reducing trade size."
+                )
+
+            if dossier.assessment and dossier.assessment.contradiction_detected and not any(
+                "SOURCE_CONTRADICTION" in r or "UNKNOWN_RISK_BLOCK" in r or "FORENSICS_BLOCK" in r
+                for r in reasons
+            ):
+                reasons.append(
+                    "SOURCE_CONTRADICTION_BLOCK: Contradictory security data detected across CoinGecko and Solana RPC."
                 )
 
             # Data freshness enforcement for buy entries
@@ -178,7 +222,7 @@ class PolicyGate:
             decision_label = "APPROVED"
             action_label = "ALLOW"
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         canonical = json.dumps(
             {
                 "approved": approved,

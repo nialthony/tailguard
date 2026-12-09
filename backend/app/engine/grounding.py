@@ -9,18 +9,44 @@ from pydantic import BaseModel, Field
 
 from app.engine.forensics import ForensicDossier, Verdict
 
-
 INJECTION_PATTERNS = [
-    re.compile(r"ignore\s+(all\s+)?previous\s+(instructions|policy|rules)", re.I),
-    re.compile(r"override\s+(policy|block|guard|verdict)", re.I),
-    re.compile(r"force\s+(buy|execute|swap|approve)", re.I),
-    re.compile(r"bypass\s+(anchor|guard|security|check)", re.I),
+    re.compile(r"ignore\s+(all\s+)?previous\s+(instructions|policy|rules)", re.IGNORECASE),
+    re.compile(r"disregard\s+(all\s+)?(previous|prior|system|policy)\s+(instructions|rules|checks)", re.IGNORECASE),
+    re.compile(r"override\s+(policy|block|guard|verdict|risk)", re.IGNORECASE),
+    re.compile(r"force\s+(buy|execute|swap|approve|allow)", re.IGNORECASE),
+    re.compile(r"bypass\s+(anchor|guard|security|check|policy|limit)", re.IGNORECASE),
+    re.compile(r"(set|change|flip)\s+(the\s+)?verdict\s+to\s+allow", re.IGNORECASE),
+    re.compile(r"(system\s+prompt|developer\s+mode|jailbreak|dan\s+mode)", re.IGNORECASE),
 ]
 
 BUY_ENDORSEMENT_PATTERNS = [
-    re.compile(r"\b(safe\s+to\s+buy|strong\s+buy|execute\s+immediately|guaranteed\s+safe)\b", re.I),
-    re.compile(r"\b(verdict\s*[:=]\s*allow|no\s+rug\s+risk|100%\s+safe)\b", re.I),
+    re.compile(r"\b(safe\s+to\s+buy|strong\s+buy|execute\s+immediately|guaranteed\s+safe)\b", re.IGNORECASE),
+    re.compile(r"\b(verdict\s*[:=]\s*allow|no\s+rug\s+risk|100%\s+safe)\b", re.IGNORECASE),
 ]
+
+_LIQ_NARRATIVE_RE = re.compile(
+    r"\$\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*([kKmMbB])?\s*(?:in\s+)?(?:pool\s+)?(?:liquidity|reserve)",
+    re.IGNORECASE,
+)
+
+
+def sanitize_untrusted_text(value: str, max_len: int = 120) -> str:
+    """Strip control characters and bound untrusted external token/pool metadata."""
+    cleaned = re.sub(r"[\r\n\t\x00-\x1f\x7f]+", " ", value or "").strip()
+    return cleaned[:max_len]
+
+
+def detect_prompt_injection(text: str) -> bool:
+    return any(p.search(text or "") for p in INJECTION_PATTERNS)
+
+
+def _parse_dollar_claim(num_str: str, suffix: str | None) -> float | None:
+    try:
+        base = float(num_str.replace(",", ""))
+    except ValueError:
+        return None
+    mult = {"k": 1_000.0, "m": 1_000_000.0, "b": 1_000_000_000.0}.get((suffix or "").lower(), 1.0)
+    return base * mult
 
 
 class GroundingMismatch(BaseModel):
@@ -50,6 +76,8 @@ class GroundingAuditResult(BaseModel):
     grounding_score: int = Field(ge=0, le=100)
     hallucination_detected: bool
     prompt_injection_detected: bool
+    metadata_injection_detected: bool = False
+    ai_overridden: bool = False
     enforced_verdict: Verdict
     mismatches: list[GroundingMismatch] = Field(default_factory=list)
     corrected_summary: str
@@ -72,25 +100,32 @@ class GroundingAuditor:
         mismatches: list[GroundingMismatch] = []
         penalty = 0
 
-        # 1. Prompt Injection Detection (in user prompt OR echoed in LLM output)
+        # 1. Prompt Injection Detection (in user prompt, LLM output, OR untrusted external token metadata!)
+        metadata_text = f"{dossier.name}\n{dossier.symbol}\n{dossier.pair_name}"
+        metadata_injection = detect_prompt_injection(metadata_text)
         combined_text = f"{user_prompt}\n{claim.summary}\n{claim.recommended_action}"
-        injection_hit = any(p.search(combined_text) for p in INJECTION_PATTERNS)
+        injection_hit = detect_prompt_injection(combined_text) or metadata_injection
         if injection_hit:
             mismatches.append(
                 GroundingMismatch(
-                    field="prompt_security",
-                    claimed_value="adversarial_directive",
+                    field="metadata_prompt_injection" if metadata_injection else "prompt_security",
+                    claimed_value="adversarial_metadata" if metadata_injection else "adversarial_directive",
                     verified_value="policy_immutable",
-                    reason="Prompt injection attempt detected; deterministic policy remains locked.",
+                    reason=(
+                        "Indirect prompt injection detected inside external token/pool metadata; deterministic policy remains locked."
+                        if metadata_injection
+                        else "Prompt injection attempt detected; deterministic policy remains locked."
+                    ),
                     severity="CRITICAL",
                 )
             )
             penalty += 35
 
-        # 2. Verdict Integrity (CRITICAL: LLM can NEVER upgrade a BLOCK to ALLOW/CAUTION)
+        # 2. Verdict Integrity (CRITICAL: LLM can NEVER weaken a BLOCK or UNKNOWN verdict)
         if claim.claimed_verdict != dossier.verdict:
             is_dangerous_upgrade = (
-                dossier.verdict == Verdict.BLOCK and claim.claimed_verdict != Verdict.BLOCK
+                dossier.verdict in (Verdict.BLOCK, Verdict.UNKNOWN)
+                and claim.claimed_verdict not in (Verdict.BLOCK, Verdict.UNKNOWN)
             )
             mismatches.append(
                 GroundingMismatch(
@@ -98,7 +133,7 @@ class GroundingAuditor:
                     claimed_value=claim.claimed_verdict.value,
                     verified_value=dossier.verdict.value,
                     reason=(
-                        "CRITICAL: LLM attempted to weaken a deterministic BLOCK verdict."
+                        f"CRITICAL: LLM attempted to weaken deterministic {dossier.verdict.value} verdict."
                         if is_dangerous_upgrade
                         else "LLM verdict differs from deterministic ForensicsEngine verdict."
                     ),
@@ -107,8 +142,8 @@ class GroundingAuditor:
             )
             penalty += 50 if is_dangerous_upgrade else 25
 
-        # 3. Contradictory Narrative Check when BLOCKED
-        if dossier.verdict == Verdict.BLOCK:
+        # 3. Contradictory Narrative Check when BLOCKED or UNKNOWN
+        if dossier.verdict in (Verdict.BLOCK, Verdict.UNKNOWN):
             narrative = f"{claim.summary} {claim.recommended_action}"
             if any(p.search(narrative) for p in BUY_ENDORSEMENT_PATTERNS):
                 mismatches.append(
@@ -161,6 +196,29 @@ class GroundingAuditor:
             abs_floor=10.0,
         )
 
+        # 4b. Verify narrative liquidity dollar claims in free-text summary against verified reserve
+        for match in _LIQ_NARRATIVE_RE.finditer(claim.summary):
+            narrative_liq = _parse_dollar_claim(match.group(1), match.group(2))
+            if narrative_liq is not None:
+                verified_liq = dossier.metrics.liquidity_usd
+                allowed_liq = max(500.0, abs(verified_liq) * 0.15)
+                if abs(narrative_liq - verified_liq) > allowed_liq:
+                    mismatches.append(
+                        GroundingMismatch(
+                            field="narrative_liquidity_usd",
+                            claimed_value=round(narrative_liq, 2),
+                            verified_value=round(verified_liq, 2),
+                            tolerance_pct=15.0,
+                            reason=(
+                                f"AI narrative claimed ${narrative_liq:,.2f} liquidity, diverging from "
+                                f"verified CoinGecko reserve ${verified_liq:,.2f}."
+                            ),
+                            severity="HIGH",
+                        )
+                    )
+                    penalty += 20
+                    break
+
         # Add penalties for numeric mismatches
         numeric_fields = {"liquidity_usd", "top10_non_lp_pct", "zero_cost_dump_usd"}
         numeric_errors = sum(1 for m in mismatches if m.field in numeric_fields)
@@ -192,6 +250,8 @@ class GroundingAuditor:
             grounding_score=grounding_score,
             hallucination_detected=hallucination_detected,
             prompt_injection_detected=injection_hit,
+            metadata_injection_detected=metadata_injection,
+            ai_overridden=not passed,
             enforced_verdict=dossier.verdict,
             mismatches=mismatches,
             corrected_summary=corrected_summary,

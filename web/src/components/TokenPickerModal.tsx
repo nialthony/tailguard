@@ -20,6 +20,7 @@ const VERDICT_PILL: Record<Verdict, string> = {
   ALLOW: "bg-[#0F2A21] text-[#14F195] border-[#14F195]/30",
   CAUTION: "bg-[#271E0F] text-[#FCD34D] border-[#F59E0B]/35",
   BLOCK: "bg-[#2A1219] text-[#FDA4AF] border-[#F43F5E]/35",
+  UNKNOWN: "bg-[#271E0F] text-[#FCD34D] border-[#F59E0B]/40",
 };
 
 const QUICK_MINTS = [

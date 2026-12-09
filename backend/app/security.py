@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import re
 import time
 from collections import defaultdict, deque
@@ -9,13 +10,13 @@ from collections import defaultdict, deque
 from fastapi import HTTPException, Request
 from solders.pubkey import Pubkey
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import JSONResponse, Response
+from starlette.responses import Response
 
 # Strip accidental secret tokens from any upstream error message
 _SECRET_PATTERNS = [
     re.compile(r"CG-[A-Za-z0-9_-]{8,}"),
     re.compile(r"AIza[A-Za-z0-9_-]{16,}"),
-    re.compile(r"x-cg-[a-z-]+-api-key['\"]?\s*[:=]\s*['\"]?[^\s'\"]+", re.I),
+    re.compile(r"x-cg-[a-z-]+-api-key['\"]?\s*[:=]\s*['\"]?[^\s'\"]+", re.IGNORECASE),
 ]
 
 
@@ -39,6 +40,19 @@ def sanitize_error_message(exc: Exception | str) -> str:
     for pattern in _SECRET_PATTERNS:
         text = pattern.sub("[REDACTED]", text)
     return text[:260]
+
+
+def verify_admin_token(provided_token: str | None, configured_token: str) -> None:
+    """When POLICY_ADMIN_TOKEN is configured, require matching X-TailGuard-Admin-Token."""
+    expected = (configured_token or "").strip()
+    if not expected:
+        return
+    supplied = (provided_token or "").strip()
+    if not supplied or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(
+            status_code=403,
+            detail="Admin token required (X-TailGuard-Admin-Token) to modify global policy.",
+        )
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):

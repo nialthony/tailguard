@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import time
+from datetime import UTC
 
 import pytest
 from fastapi.testclient import TestClient
@@ -325,16 +326,17 @@ async def test_telegram_bot_help_and_killswitch_commands() -> None:
 
 @pytest.mark.asyncio
 async def test_inspect_token_address_prefers_base_pool_over_spoofed_quote_scam_pool() -> None:
+    from datetime import datetime
+
     from app.agent.scout import TailGuardScout
     from app.coingecko.schemas import RawDataReceipt
-    from datetime import datetime, timezone
 
     scout = TailGuardScout()
     wsol = "So11111111111111111111111111111111111111112"
     fake_scam = "8rhHmv27C59quUYMtB5W5spf4Megawo5XHxVwqgZxw8Z"
     rcpt = RawDataReceipt(
         endpoint="/test",
-        fetched_at=datetime.now(timezone.utc),
+        fetched_at=datetime.now(UTC),
         sha256_prefix="abcd1234",
         status_code=200,
         latency_ms=10,
@@ -393,7 +395,8 @@ async def test_inspect_token_address_prefers_base_pool_over_spoofed_quote_scam_p
 
 
 def test_blinks_enforces_block_server_side_and_omits_raw_enum_codes() -> None:
-    from datetime import datetime, timezone
+    from datetime import datetime
+
     from app.agent.policy_gate import PolicyDecision
     from app.agent.scout import ScoutReport
     from app.coingecko.schemas import RawDataReceipt, TopTraderSnapshot
@@ -403,7 +406,7 @@ def test_blinks_enforces_block_server_side_and_omits_raw_enum_codes() -> None:
 
     rcpt = RawDataReceipt(
         endpoint="/onchain/test",
-        fetched_at=datetime.now(timezone.utc),
+        fetched_at=datetime.now(UTC),
         sha256_prefix="blink1234",
         status_code=200,
         latency_ms=10,
@@ -472,7 +475,7 @@ def test_blinks_enforces_block_server_side_and_omits_raw_enum_codes() -> None:
             daily_spent_usd=0.0,
             remaining_daily_cap_usd=2000.0,
             kill_switch_active=False,
-            evaluated_at=datetime.now(timezone.utc),
+            evaluated_at=datetime.now(UTC),
             decision_hash="deadbeef1234",
         ),
         model_used="deterministic-only",
@@ -535,3 +538,314 @@ def test_blinks_enforces_block_server_side_and_omits_raw_enum_codes() -> None:
         assert r_stale_post.status_code == 403
     finally:
         scout.inspect_token_address = orig_inspect  # type: ignore[method-assign]
+
+
+@pytest.mark.asyncio
+async def test_phase05_request_scoped_policy_prevents_cross_user_mutation() -> None:
+    from app.solana.anchor_guard import AnchorPolicyState
+
+    base_gate = PolicyGate()
+    assert base_gate.policy.kill_switch_active is False
+    assert base_gate.policy.max_trade_size_usd == 500.0
+
+    client = AnchorPolicyClient()
+
+    async def _fake_pda(owner: str) -> AnchorPolicyState:
+        return AnchorPolicyState(
+            program_id=str(client.program_id),
+            owner=owner,
+            policy_pda="Pda1111111111111111111111111111111111111111",
+            onchain_exists=True,
+            cluster="devnet",
+            max_trade_usd=50.0,
+            daily_spend_cap_usd=100.0,
+            daily_spent_usd=75.0,
+            min_liquidity_usd=25_000.0,
+            max_top10_pct=40.0,
+            kill_switch=True,
+        )
+
+    client.fetch_policy_state = _fake_pda  # type: ignore[method-assign]
+    scoped = await client.resolve_request_policy_gate(base_gate, SAMPLE_OWNER)
+
+    # Scoped gate reflects caller's onchain PDA + daily spent
+    assert scoped.policy.kill_switch_active is True
+    assert scoped.policy.max_trade_size_usd == 50.0
+    assert scoped.daily_spent_usd == 75.0
+
+    # Global base_gate MUST remain completely unmutated for other users
+    assert base_gate.policy.kill_switch_active is False
+    assert base_gate.policy.max_trade_size_usd == 500.0
+    assert base_gate.daily_spent_usd == 0.0
+
+
+@pytest.mark.asyncio
+async def test_phase05_anchor_rpc_error_surfacing_and_effective_top10_encoding() -> None:
+    import struct
+
+    client = AnchorPolicyClient()
+
+    async def _boom(*_a, **_kw):
+        raise RuntimeError("RPC 503 CG-secretLeak999999")
+
+    client._rpc = _boom  # type: ignore[method-assign]
+    state = await client.fetch_policy_state(SAMPLE_OWNER)
+    assert state.onchain_exists is False
+    assert state.rpc_error is not None
+    assert "CG-secretLeak" not in state.rpc_error
+    assert "[REDACTED]" in state.rpc_error
+
+    # Empty blockhash MUST raise rather than silently using Hash.default()
+    async def _empty_bh(*_a, **_kw):
+        return {"result": {"value": {}}}
+
+    client._rpc = _empty_bh  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError, match="blockhash"):
+        await client.get_recent_blockhash()
+
+    # Effective top10 falls back to token_info.top_10_holder_pct when non_lp_top_10_pct is 0
+    async def _fake_bh() -> Hash:
+        return Hash.default()
+
+    client.get_recent_blockhash = _fake_bh  # type: ignore[method-assign]
+    dossier = ForensicsEngine().evaluate(
+        pool=PoolSnapshot(
+            pool_address="P1",
+            name="CLEAN / USDC",
+            base_token_address=SAMPLE_MINT,
+            reserve_usd=200_000.0,
+        ),
+        token_info=TokenInfoSnapshot(
+            address=SAMPLE_MINT,
+            symbol="CLEAN",
+            gt_score=85.0,
+            holder_count=2000,
+            top_10_holder_pct=21.5,
+            mint_authority="no",
+            freeze_authority="no",
+        ),
+        top_holders=[],
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+    )
+    assert dossier.metrics.non_lp_top_10_pct == 0.0
+    assert dossier.metrics.top_10_holder_pct == 21.5
+    unsigned = await client.build_record_audit_tx(SAMPLE_OWNER, dossier, trade_amount_usd=50.0)
+    raw_tx = base64.b64decode(unsigned.transaction_base64)
+    # 21.5% -> 2150 bps (little-endian uint16) MUST appear in compiled instruction bytes
+    assert struct.pack("<H", 2150) in raw_tx
+
+
+def test_phase05_policy_admin_token_bounds_and_anchor_audit_tx_policy_gate() -> None:
+    from datetime import datetime
+
+    from app.agent.policy_gate import PolicyDecision
+    from app.agent.scout import ScoutReport
+    from app.coingecko.schemas import RawDataReceipt
+    from app.config import settings
+    from app.engine.grounding import GroundedBriefClaim, GroundingAuditResult
+    from app.engine.rwa_hedge import HedgeRecommendation
+    from app.main import anchor_client, app, scout
+    from app.solana.anchor_guard import AnchorPolicyState
+
+    client = TestClient(app)
+
+    # 1. Invalid max_data_age_seconds and daily_spend_cap < max_trade_size rejected HTTP 400
+    r_age = client.put(
+        "/api/v1/policy",
+        json={**PolicyThresholds().model_dump(), "max_data_age_seconds": 99_999},
+    )
+    assert r_age.status_code == 400
+
+    r_cap = client.put(
+        "/api/v1/policy",
+        json={**PolicyThresholds().model_dump(), "max_trade_size_usd": 1000.0, "daily_spend_cap_usd": 500.0},
+    )
+    assert r_cap.status_code == 400
+
+    # 2. When POLICY_ADMIN_TOKEN is set, policy/kill-switch mutations require header
+    orig_token = settings.policy_admin_token
+    try:
+        settings.policy_admin_token = "super-secret-admin-token"
+        r_no_auth = client.post("/api/v1/policy/kill-switch", json={"active": True})
+        assert r_no_auth.status_code == 403
+
+        r_bad_auth = client.post(
+            "/api/v1/policy/kill-switch",
+            json={"active": True},
+            headers={"X-TailGuard-Admin-Token": "wrong"},
+        )
+        assert r_bad_auth.status_code == 403
+
+        r_ok_auth = client.post(
+            "/api/v1/policy/kill-switch",
+            json={"active": False},
+            headers={"X-TailGuard-Admin-Token": "super-secret-admin-token"},
+        )
+        assert r_ok_auth.status_code == 200
+    finally:
+        settings.policy_admin_token = orig_token
+
+    # 3. /api/v1/solana/anchor/audit-tx MUST reject stale dossier before building execution tx
+    rcpt = RawDataReceipt(
+        endpoint="/onchain/test",
+        fetched_at=datetime.now(UTC),
+        sha256_prefix="stale999",
+        status_code=200,
+        latency_ms=10,
+    )
+    stale_dossier = ForensicsEngine().evaluate(
+        pool=PoolSnapshot(
+            pool_address="P1",
+            name="CLEAN / USDC",
+            base_token_address=SAMPLE_MINT,
+            reserve_usd=250_000.0,
+        ),
+        token_info=TokenInfoSnapshot(
+            address=SAMPLE_MINT, symbol="CLEAN", gt_score=85.0, holder_count=5000, mint_authority="no", freeze_authority="no"
+        ),
+        top_holders=[],
+        top_traders=[],
+        recent_trades=[],
+        ohlcv_1m=[],
+        receipts=[rcpt],
+    ).model_copy(update={"freshness_status": "stale", "data_freshness_seconds": 500.0})
+
+    stale_report = ScoutReport(
+        dossier=stale_dossier,
+        hedge=HedgeRecommendation(
+            should_hedge=False,
+            suggested_hedge_allocation_pct=15,
+            target_rwa_id="usdc",
+            target_symbol="USDC",
+            target_name="USD Coin",
+            target_solana_mint="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+            target_price_usd=1.0,
+            rationale="Recommendation only.",
+        ),
+        ai_brief=GroundedBriefClaim(
+            claimed_verdict=Verdict.ALLOW,
+            claimed_safety_score=stale_dossier.safety_score,
+            claimed_liquidity_usd=250_000.0,
+            claimed_top10_non_lp_pct=0.0,
+            claimed_zero_cost_dump_usd=0.0,
+            summary="Stale.",
+        ),
+        grounding_audit=GroundingAuditResult(
+            passed=True,
+            grounding_score=100,
+            hallucination_detected=False,
+            prompt_injection_detected=False,
+            enforced_verdict=Verdict.ALLOW,
+            corrected_summary="Stale.",
+        ),
+        policy_preview=PolicyDecision(
+            approved=False,
+            decision="REJECTED",
+            action="BLOCK",
+            reasons=["STALE_DATA_BLOCK"],
+            enforced_verdict=Verdict.ALLOW,
+            trade_amount_usd=50.0,
+            daily_spent_usd=0.0,
+            remaining_daily_cap_usd=2000.0,
+            kill_switch_active=False,
+            evaluated_at=datetime.now(UTC),
+            decision_hash="stalehash1234",
+        ),
+        model_used="deterministic-only",
+    )
+
+    orig_inspect = scout.inspect_token_address
+    orig_fetch_pda = anchor_client.fetch_policy_state
+
+    async def _mock_inspect(*_a, **_kw):
+        return stale_report
+
+    async def _mock_no_pda(owner: str):
+        return AnchorPolicyState(
+            program_id=str(anchor_client.program_id),
+            owner=owner,
+            policy_pda="Pda1111111111111111111111111111111111111111",
+            onchain_exists=False,
+            cluster="devnet",
+        )
+
+    scout.inspect_token_address = _mock_inspect  # type: ignore[method-assign]
+    anchor_client.fetch_policy_state = _mock_no_pda  # type: ignore[method-assign]
+    try:
+        r_audit = client.post(
+            "/api/v1/solana/anchor/audit-tx",
+            json={"owner": SAMPLE_OWNER, "token_address": SAMPLE_MINT, "trade_amount_usd": 50.0},
+        )
+        assert r_audit.status_code == 403
+        assert "STALE_DATA_BLOCK" in r_audit.json()["detail"]
+    finally:
+        scout.inspect_token_address = orig_inspect  # type: ignore[method-assign]
+        anchor_client.fetch_policy_state = orig_fetch_pda  # type: ignore[method-assign]
+
+
+@pytest.mark.asyncio
+async def test_phase05_coingecko_schema_nan_guard_retry_after_and_inflight_dedup() -> None:
+    import asyncio
+
+    import httpx
+
+    from app.coingecko.client import CoinGeckoAnalystClient
+    from app.coingecko.schemas import to_float, to_int
+
+    # 1. NaN / Inf strings safely return defaults
+    assert to_float("NaN", default=0.0) == 0.0
+    assert to_float("inf", default=-1.0) == -1.0
+    assert to_int("inf", default=0) == 0
+    assert to_int("NaN", default=6) == 6
+
+    # 2. Retry-After header respected & clamped
+    req = httpx.Request("GET", "https://pro-api.coingecko.com/api/v3/ping")
+    r_429 = httpx.Response(429, headers={"Retry-After": "2.5"}, request=req)
+    assert CoinGeckoAnalystClient._retry_after_seconds(r_429, 0) == 2.5
+    r_429_big = httpx.Response(429, headers={"Retry-After": "999"}, request=req)
+    assert CoinGeckoAnalystClient._retry_after_seconds(r_429_big, 0) == 5.0
+
+    # 3. Concurrent identical requests coalesce into 1 upstream call
+    cg = CoinGeckoAnalystClient(api_key="test")
+    calls = 0
+
+    async def _fake_get(path: str, params=None):
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.05)
+        return httpx.Response(200, json={"ok": True}, request=httpx.Request("GET", f"https://example.com{path}"))
+
+    class _FakeHttp:
+        is_closed = False
+
+        async def get(self, path: str, params=None):
+            return await _fake_get(path, params=params)
+
+    cg._client = _FakeHttp()  # type: ignore[assignment]
+    res1, res2 = await asyncio.gather(cg._request("/ping"), cg._request("/ping"))
+    assert calls == 1
+    assert res1[0] == {"ok": True}
+    assert res2[0] == {"ok": True}
+
+
+@pytest.mark.asyncio
+async def test_phase05_telegram_killswitch_respects_configured_chat_id() -> None:
+    from app.agent.scout import TailGuardScout
+    from app.config import settings
+
+    scout = TailGuardScout()
+    bot = TailGuardTelegramBot(scout)
+    orig_chat = settings.telegram_chat_id
+    try:
+        settings.telegram_chat_id = "123456789"
+        denied = await bot.handle_command("/killswitch on", chat_id="999999999")
+        assert "Unauthorized" in denied
+        assert scout.policy_gate.policy.kill_switch_active is False
+
+        allowed = await bot.handle_command("/killswitch on", chat_id="123456789")
+        assert "ENGAGED" in allowed
+        assert scout.policy_gate.policy.kill_switch_active is True
+    finally:
+        settings.telegram_chat_id = orig_chat

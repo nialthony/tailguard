@@ -5,20 +5,24 @@ from __future__ import annotations
 import base64
 import hashlib
 import struct
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from pydantic import BaseModel
+from solders.hash import Hash
 from solders.instruction import AccountMeta, Instruction
 from solders.message import MessageV0
 from solders.pubkey import Pubkey
+from solders.signature import Signature
 from solders.system_program import ID as SYSTEM_PROGRAM_ID
 from solders.transaction import VersionedTransaction
-from solders.hash import Hash
-from solders.signature import Signature
 
 from app.config import settings
 from app.engine.forensics import ForensicDossier, PolicyThresholds, Verdict
+from app.security import sanitize_error_message
+
+if TYPE_CHECKING:
+    from app.agent.policy_gate import PolicyGate
 
 DEFAULT_PROGRAM_ID = "9EazfSmrTX5UbMmMnVs5pyqPD6fLniVnjEEFiFg56vwM"
 
@@ -26,12 +30,13 @@ VERDICT_CODE_MAP = {
     Verdict.ALLOW: 0,
     Verdict.CAUTION: 1,
     Verdict.BLOCK: 2,
+    Verdict.UNKNOWN: 2,  # Fail-closed onchain
 }
 
 
 def anchor_discriminator(ix_name: str) -> bytes:
     """Standard Anchor 8-byte instruction discriminator: sha256('global:<ix_name>')[:8]."""
-    return hashlib.sha256(f"global:{ix_name}".encode("utf-8")).digest()[:8]
+    return hashlib.sha256(f"global:{ix_name}".encode()).digest()[:8]
 
 
 class AnchorPolicyState(BaseModel):
@@ -49,6 +54,7 @@ class AnchorPolicyState(BaseModel):
     kill_switch: bool | None = None
     total_audits: int = 0
     total_blocks: int = 0
+    rpc_error: str | None = None
 
 
 class UnsignedAnchorTx(BaseModel):
@@ -143,7 +149,7 @@ class AnchorPolicyClient:
         data = await self._rpc("getLatestBlockhash", [{"commitment": "confirmed"}])
         bh = ((data.get("result") or {}).get("value") or {}).get("blockhash")
         if not bh:
-            return Hash.default()
+            raise RuntimeError("Solana RPC did not return a recent blockhash.")
         return Hash.from_string(bh)
 
     async def fetch_policy_state(self, owner: str) -> AnchorPolicyState:
@@ -198,8 +204,8 @@ class AnchorPolicyClient:
                 total_audits=total_audits,
                 total_blocks=total_blocks,
             )
-        except Exception:
-            return base
+        except Exception as exc:
+            return base.model_copy(update={"rpc_error": sanitize_error_message(exc)})
 
     async def build_initialize_policy_tx(
         self,
@@ -216,10 +222,10 @@ class AnchorPolicyClient:
             + bytes(agent_pk)
             + struct.pack(
                 "<QQQH",
-                int(round(policy.max_trade_size_usd * 100)),
-                int(round(policy.daily_spend_cap_usd * 100)),
-                int(round(policy.min_liquidity_usd)),
-                int(round(policy.max_top10_non_lp_pct * 100)),
+                round(policy.max_trade_size_usd * 100),
+                round(policy.daily_spend_cap_usd * 100),
+                round(policy.min_liquidity_usd),
+                round(policy.max_top10_non_lp_pct * 100),
             )
         )
         ix = Instruction(
@@ -257,10 +263,10 @@ class AnchorPolicyClient:
             + bytes(agent_pk)
             + struct.pack(
                 "<QQQH",
-                int(round(policy.max_trade_size_usd * 100)),
-                int(round(policy.daily_spend_cap_usd * 100)),
-                int(round(policy.min_liquidity_usd)),
-                int(round(policy.max_top10_non_lp_pct * 100)),
+                round(policy.max_trade_size_usd * 100),
+                round(policy.daily_spend_cap_usd * 100),
+                round(policy.min_liquidity_usd),
+                round(policy.max_top10_non_lp_pct * 100),
             )
         )
         ix = Instruction(
@@ -322,7 +328,16 @@ class AnchorPolicyClient:
         token_pk = Pubkey.from_string(dossier.token_address)
         hash_bytes = hashlib.sha256(dossier.dossier_hash.encode("utf-8")).digest()
 
-        if dossier.verdict == Verdict.BLOCK and not is_defensive_hedge:
+        effective_top10_pct = (
+            dossier.metrics.non_lp_top_10_pct
+            if dossier.metrics.non_lp_top_10_pct > 0
+            else dossier.metrics.top_10_holder_pct
+        )
+        observed_top10_bps = max(0, min(10_000, round(effective_top10_pct * 100)))
+        observed_liq_usd = max(0, round(dossier.metrics.liquidity_usd))
+        amount_cents = max(0, round(trade_amount_usd * 100))
+
+        if dossier.verdict in (Verdict.BLOCK, Verdict.UNKNOWN) and not is_defensive_hedge:
             ix_name = "log_blocked_audit"
             ix_data = (
                 anchor_discriminator(ix_name)
@@ -331,9 +346,9 @@ class AnchorPolicyClient:
                 + struct.pack(
                     "<BQHQ",
                     int(dossier.safety_score),
-                    int(round(dossier.metrics.liquidity_usd)),
-                    int(round(dossier.metrics.non_lp_top_10_pct * 100)),
-                    int(round(trade_amount_usd * 100)),
+                    observed_liq_usd,
+                    observed_top10_bps,
+                    amount_cents,
                 )
             )
         else:
@@ -346,9 +361,9 @@ class AnchorPolicyClient:
                     "<BBQHQ?",
                     int(dossier.safety_score),
                     VERDICT_CODE_MAP[dossier.verdict],
-                    int(round(dossier.metrics.liquidity_usd)),
-                    int(round(dossier.metrics.non_lp_top_10_pct * 100)),
-                    int(round(trade_amount_usd * 100)),
+                    observed_liq_usd,
+                    observed_top10_bps,
+                    amount_cents,
                     bool(is_defensive_hedge),
                 )
             )
@@ -373,4 +388,37 @@ class AnchorPolicyClient:
             receipt_pda=str(receipt_pda),
             transaction_base64=base64.b64encode(bytes(tx)).decode("ascii"),
             cluster=self.cluster,
+        )
+
+    async def resolve_request_policy_gate(
+        self,
+        base_gate: PolicyGate,
+        owner_pk: str,
+    ) -> PolicyGate:
+        """Build a request-scoped PolicyGate merged with caller's Devnet PolicyConfig PDA.
+
+        Never mutates the global PolicyGate singleton (prevents cross-user policy leakage).
+        """
+        if not owner_pk:
+            return base_gate.for_request()
+        onchain_state = await self.fetch_policy_state(owner_pk)
+        if not onchain_state.onchain_exists:
+            return base_gate.for_request()
+        base = base_gate.policy
+        synced = base.model_copy(
+            update={
+                "max_trade_size_usd": onchain_state.max_trade_usd or base.max_trade_size_usd,
+                "daily_spend_cap_usd": onchain_state.daily_spend_cap_usd or base.daily_spend_cap_usd,
+                "min_liquidity_usd": (
+                    onchain_state.min_liquidity_usd
+                    if onchain_state.min_liquidity_usd is not None
+                    else base.min_liquidity_usd
+                ),
+                "max_top10_non_lp_pct": onchain_state.max_top10_pct or base.max_top10_non_lp_pct,
+                "kill_switch_active": bool(base.kill_switch_active or onchain_state.kill_switch),
+            }
+        )
+        return base_gate.for_request(
+            policy=synced,
+            onchain_daily_spent_usd=onchain_state.daily_spent_usd,
         )
