@@ -2,6 +2,8 @@
 
 :root {
   color-scheme: dark;
+  --font-jakarta: "Plus Jakarta Sans";
+  --font-plex-mono: "IBM Plex Mono";
   --tg-canvas: #08090d;
   --tg-surface: #121620;
   --tg-well: #0c0f17;
