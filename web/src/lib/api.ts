@@ -802,16 +802,23 @@ export const tailguardApi = {
     }),
   scoutFeed: (refresh = false, limit = 6) =>
     apiFetch<ScoutReport[]>(`/api/v1/scout/feed?refresh=${refresh}&limit=${limit}`),
-  radarDiscover: (params?: {
-    filter?: RadarFilterId;
-    refresh?: boolean;
-    limit?: number;
-    weights?: OpportunityWeights;
-  }) => {
+  radarDiscover: (
+    params?: {
+      filter?: RadarFilterId;
+      refresh?: boolean;
+      limit?: number;
+      page?: number;
+      accumulate?: boolean;
+      weights?: OpportunityWeights;
+    },
+    signal?: AbortSignal
+  ) => {
     const qs = new URLSearchParams();
     if (params?.filter) qs.set("filter", params.filter);
     if (params?.refresh) qs.set("refresh", "true");
     if (params?.limit) qs.set("limit", String(params.limit));
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.accumulate !== undefined) qs.set("accumulate", String(params.accumulate));
     if (params?.weights) {
       qs.set("w_market_activity", String(params.weights.market_activity));
       qs.set("w_liquidity_quality", String(params.weights.liquidity_quality));
@@ -820,7 +827,10 @@ export const tailguardApi = {
       qs.set("w_trading_behavior", String(params.weights.trading_behavior));
       qs.set("w_data_reliability", String(params.weights.data_reliability));
     }
-    return apiFetch<RadarFeedResponse>(`/api/v1/radar/discover?${qs.toString()}`);
+    return apiFetch<RadarFeedResponse>(`/api/v1/radar/discover?${qs.toString()}`, {
+      signal,
+      timeoutMs: 35_000,
+    });
   },
   inspectToken: (
     payload: {

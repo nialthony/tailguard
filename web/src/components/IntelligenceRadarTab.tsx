@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon, ExternalLinkIcon, RefreshIcon } from "@/components/Icons";
 import { McpConsoleCard } from "@/components/McpConsoleCard";
 import { TokenAvatar } from "@/components/TokenAvatar";
@@ -46,6 +46,18 @@ const VERDICT_STYLE: Record<Verdict, string> = {
   UNKNOWN: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
 };
 
+const INTERVAL_OPTIONS: { seconds: number; label: string }[] = [
+  { seconds: 15, label: "15s" },
+  { seconds: 30, label: "30s" },
+  { seconds: 60, label: "60s" },
+  { seconds: 0, label: "Paused" },
+];
+
+const BATCH_SIZE_OPTIONS = [12, 18, 24] as const;
+const MAX_ACCUMULATED_POOLS = 60;
+const MAX_RADAR_PAGES = 5;
+const NEW_BADGE_TTL_MS = 45_000;
+
 const SAMPLE_SOLANA_WALLET = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
 
 function fmtPoolAge(hours: number | null | undefined): string {
@@ -76,12 +88,32 @@ interface IntelligenceRadarTabProps {
 
 export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceRadarTabProps) {
   const [activeFilter, setActiveFilter] = useState<RadarFilterId>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [weights, setWeights] = useState<OpportunityWeights>(DEFAULT_WEIGHTS);
   const [draftWeights, setDraftWeights] = useState<OpportunityWeights>(DEFAULT_WEIGHTS);
   const [showWeights, setShowWeights] = useState(false);
 
-  const [radarData, setRadarData] = useState<RadarFeedResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Live streaming & multi-page accumulation state
+  const [intervalSec, setIntervalSec] = useState<number>(30);
+  const [batchLimit, setBatchLimit] = useState<number>(12);
+  const [loadedPage, setLoadedPage] = useState<number>(1);
+  const [countdownSec, setCountdownSec] = useState<number>(30);
+  const [tabVisible, setTabVisible] = useState<boolean>(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncCycleCount, setSyncCycleCount] = useState<number>(0);
+
+  // Accumulated live candidates map (keyed by token_address so Vercel cold starts never shrink the list)
+  const [candidateMap, setCandidateMap] = useState<Record<string, RadarCandidate>>({});
+  const [newTokenSeenAt, setNewTokenSeenAt] = useState<Record<string, number>>({});
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [radarMeta, setRadarMeta] = useState<Pick<
+    RadarFeedResponse,
+    "generated_at" | "methodology_note" | "attribution"
+  > | null>(null);
+
+  const [initialLoading, setInitialLoading] = useState<boolean>(true);
+  const [syncing, setSyncing] = useState<boolean>(false);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedPool, setExpandedPool] = useState<string | null>(null);
 
@@ -92,32 +124,211 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
   const [loadingWallet, setLoadingWallet] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
 
-  const loadRadar = useCallback(
-    async (opts?: { filter?: RadarFilterId; refresh?: boolean; customWeights?: OpportunityWeights }) => {
-      const targetFilter = opts?.filter ?? activeFilter;
-      const targetWeights = opts?.customWeights ?? weights;
-      setLoading(true);
+  const inFlightRef = useRef<boolean>(false);
+  const autoPageCursorRef = useRef<number>(1);
+  const hasSeededRef = useRef<boolean>(false);
+
+  const fetchBatch = useCallback(
+    async (opts: {
+      page?: number;
+      refresh?: boolean;
+      limit?: number;
+      customWeights?: OpportunityWeights;
+      replaceAll?: boolean;
+      mode?: "initial" | "auto" | "manual" | "load_more";
+    }) => {
+      if (inFlightRef.current && opts.mode === "auto") return;
+      inFlightRef.current = true;
+      const mode = opts.mode ?? "manual";
+      if (mode === "load_more") {
+        setLoadingMore(true);
+      } else {
+        setSyncing(true);
+      }
       setError(null);
+
       try {
         const res = await tailguardApi.radarDiscover({
-          filter: targetFilter,
-          refresh: opts?.refresh ?? false,
-          limit: 8,
-          weights: targetWeights,
+          filter: "all",
+          refresh: opts.refresh ?? true,
+          limit: opts.limit ?? batchLimit,
+          page: opts.page ?? 1,
+          accumulate: true,
+          weights: opts.customWeights ?? weights,
         });
-        setRadarData(res);
+
+        const now = Date.now();
+        setNowMs(now);
+        setRadarMeta({
+          generated_at: res.generated_at,
+          methodology_note: res.methodology_note,
+          attribution: res.attribution,
+        });
+        setLastSyncedAt(res.generated_at);
+        setSyncCycleCount((c) => c + 1);
+
+        setCandidateMap((prev) => {
+          const base: Record<string, RadarCandidate> = opts.replaceAll ? {} : { ...prev };
+          const newlyAdded: Record<string, number> = {};
+
+          for (const cand of res.candidates) {
+            if (!prev[cand.token_address] && hasSeededRef.current) {
+              newlyAdded[cand.token_address] = now;
+            }
+            base[cand.token_address] = cand;
+          }
+
+          if (Object.keys(newlyAdded).length > 0) {
+            setNewTokenSeenAt((old) => ({ ...old, ...newlyAdded }));
+          }
+
+          // Cap rolling map to MAX_ACCUMULATED_POOLS freshest / highest-priority entries
+          const entries = Object.values(base);
+          if (entries.length > MAX_ACCUMULATED_POOLS) {
+            entries.sort((a, b) => {
+              const ta = a.last_updated_at ? Date.parse(a.last_updated_at) : 0;
+              const tb = b.last_updated_at ? Date.parse(b.last_updated_at) : 0;
+              if (tb !== ta) return tb - ta;
+              return b.opportunity_score - a.opportunity_score;
+            });
+            const trimmed: Record<string, RadarCandidate> = {};
+            for (const item of entries.slice(0, MAX_ACCUMULATED_POOLS)) {
+              trimmed[item.token_address] = item;
+            }
+            return trimmed;
+          }
+          return base;
+        });
+
+        hasSeededRef.current = true;
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not load CoinGecko Intelligence Radar.");
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not sync live CoinGecko Intelligence Radar."
+        );
       } finally {
-        setLoading(false);
+        inFlightRef.current = false;
+        setInitialLoading(false);
+        setSyncing(false);
+        setLoadingMore(false);
       }
     },
-    [activeFilter, weights]
+    [batchLimit, weights]
   );
 
+  // Initial load + re-score when custom weights change
   useEffect(() => {
-    loadRadar({ filter: activeFilter, refresh: false, customWeights: weights });
-  }, [activeFilter, weights, loadRadar]);
+    fetchBatch({
+      page: 1,
+      refresh: false,
+      limit: batchLimit,
+      customWeights: weights,
+      replaceAll: hasSeededRef.current,
+      mode: "initial",
+    });
+  }, [weights, batchLimit, fetchBatch]);
+
+  // Pause auto-polling automatically when browser tab is hidden
+  useEffect(() => {
+    const onVisibility = () => setTabVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  // Countdown + auto-live polling loop (rotates page 1 -> 2 -> 1 to continuously expand & freshen live tokens)
+  useEffect(() => {
+    if (intervalSec <= 0 || !tabVisible) return;
+    setCountdownSec(intervalSec);
+
+    const ticker = setInterval(() => {
+      setNowMs(Date.now());
+      setCountdownSec((prev) => {
+        if (prev <= 1) {
+          // Alternate page 1 (newest/trending refresh) and page 2 (deeper long-tail discovery)
+          const nextPage = autoPageCursorRef.current === 1 ? 2 : 1;
+          autoPageCursorRef.current = nextPage;
+          fetchBatch({
+            page: nextPage,
+            refresh: true,
+            limit: batchLimit,
+            customWeights: weights,
+            mode: "auto",
+          });
+          setLoadedPage((p) => Math.max(p, nextPage));
+          return intervalSec;
+        }
+        return prev - 1;
+      });
+    }, 1_000);
+
+    return () => clearInterval(ticker);
+  }, [intervalSec, tabVisible, batchLimit, weights, fetchBatch]);
+
+  const handleLoadMore = async () => {
+    const nextPage = Math.min(MAX_RADAR_PAGES, loadedPage + 1);
+    setLoadedPage(nextPage);
+    await fetchBatch({
+      page: nextPage,
+      refresh: true,
+      limit: batchLimit,
+      customWeights: weights,
+      mode: "load_more",
+    });
+  };
+
+  const handleManualRefresh = async () => {
+    setCountdownSec(intervalSec > 0 ? intervalSec : 0);
+    await fetchBatch({
+      page: 1,
+      refresh: true,
+      limit: batchLimit,
+      customWeights: weights,
+      mode: "manual",
+    });
+  };
+
+  // All accumulated candidates sorted by opportunity score & risk class
+  const allCandidates = useMemo(() => {
+    const list = Object.values(candidateMap);
+    return list.sort((a, b) => {
+      const aFlagged = a.research_priority === "FLAGGED_HIGH_RISK" ? 1 : 0;
+      const bFlagged = b.research_priority === "FLAGGED_HIGH_RISK" ? 1 : 0;
+      if (aFlagged !== bFlagged) return aFlagged - bFlagged;
+      if (b.opportunity_score !== a.opportunity_score) {
+        return b.opportunity_score - a.opportunity_score;
+      }
+      return b.volume_h24_usd - a.volume_h24_usd;
+    });
+  }, [candidateMap]);
+
+  // Dynamic filter counts across the entire accumulated live dataset
+  const filterCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: allCandidates.length };
+    for (const opt of FILTER_OPTIONS) {
+      if (opt.id === "all") continue;
+      counts[opt.id] = allCandidates.filter((c) => c.matched_filters.includes(opt.id)).length;
+    }
+    return counts;
+  }, [allCandidates]);
+
+  // Active filter + live text search
+  const candidates = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allCandidates.filter((cand) => {
+      if (activeFilter !== "all" && !cand.matched_filters.includes(activeFilter)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        cand.symbol.toLowerCase().includes(q) ||
+        cand.name.toLowerCase().includes(q) ||
+        cand.token_address.toLowerCase().includes(q) ||
+        cand.dex.toLowerCase().includes(q)
+      );
+    });
+  }, [allCandidates, activeFilter, searchQuery]);
 
   const draftSum =
     draftWeights.market_activity +
@@ -148,27 +359,45 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
     }
   };
 
-  const candidates: RadarCandidate[] = radarData?.candidates ?? [];
+  const isLiveRunning = intervalSec > 0 && tabVisible;
 
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6">
-      {/* Header & Methodology Notice */}
+      {/* Header & Live Stream Controls */}
       <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="inline-flex flex-wrap items-center gap-2">
-              <span className="rounded-lg border border-[#14F195]/30 bg-[#0F2A21] px-2.5 py-0.5 font-data text-[11px] font-semibold text-[#14F195]">
-                Powered by CoinGecko Analyst API
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 font-data text-[11px] font-semibold ${
+                  isLiveRunning
+                    ? "border-[#14F195]/35 bg-[#0F2A21] text-[#14F195]"
+                    : "border-[#F59E0B]/35 bg-[#271E0F] text-[#FCD34D]"
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    isLiveRunning ? "animate-pulse bg-[#14F195]" : "bg-[#FCD34D]"
+                  }`}
+                />
+                {syncing
+                  ? "SYNCING LIVE..."
+                  : isLiveRunning
+                  ? `LIVE STREAM · Next sync ${countdownSec}s`
+                  : "AUTO-SYNC PAUSED"}
               </span>
               <span className="rounded-lg border border-[#202738] bg-[#0C0F17] px-2.5 py-0.5 font-data text-[11px] text-[#CBD5E1]">
-                Research Prioritization (Not Price Prediction)
+                {allCandidates.length} live Solana pools tracked (max {MAX_ACCUMULATED_POOLS})
+              </span>
+              <span className="rounded-lg border border-[#202738] bg-[#0C0F17] px-2.5 py-0.5 font-data text-[11px] text-[#8E98AD]">
+                CoinGecko Analyst API
               </span>
             </div>
             <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-white sm:text-xl">
               Long-Tail Intelligence Radar
             </h1>
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8E98AD] sm:text-sm">
-              Discovers live Solana trending and newly launched pools, computes an explainable 6-dimension Opportunity Score, and flags suspicious or incomplete feeds before an agent prepares a transaction.
+              Continuously discovers live Solana trending and newly launched pools, merges new tokens automatically without manual refresh, and scores 6 evidence dimensions before an agent prepares any transaction.
             </p>
           </div>
 
@@ -182,13 +411,77 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
             </button>
             <button
               type="button"
-              onClick={() => loadRadar({ refresh: true })}
-              disabled={loading}
+              onClick={handleManualRefresh}
+              disabled={syncing}
               className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl bg-[#14F195] px-4 py-2 text-xs font-bold text-[#08090D] transition hover:bg-[#2BF5A1] disabled:opacity-50"
             >
-              <RefreshIcon className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              {loading ? "Scanning..." : "Refresh live scan"}
+              <RefreshIcon className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              {syncing ? "Syncing..." : "Sync now"}
             </button>
+          </div>
+        </div>
+
+        {/* Live Stream Toolbar: Interval, Batch Size, Instant Search */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#202738] bg-[#0C0F17] p-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <span className="font-data text-[11px] text-[#8E98AD]">Auto-update:</span>
+              <div className="inline-flex rounded-xl border border-[#202738] bg-[#121620] p-0.5">
+                {INTERVAL_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.seconds}
+                    type="button"
+                    onClick={() => {
+                      setIntervalSec(opt.seconds);
+                      if (opt.seconds > 0) setCountdownSec(opt.seconds);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 font-data text-[11px] font-medium transition ${
+                      intervalSec === opt.seconds
+                        ? opt.seconds === 0
+                          ? "bg-[#271E0F] text-[#FCD34D]"
+                          : "bg-[#0F2A21] text-[#14F195]"
+                        : "text-[#8E98AD] hover:text-white"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="font-data text-[11px] text-[#8E98AD]">Batch:</span>
+              <div className="inline-flex rounded-xl border border-[#202738] bg-[#121620] p-0.5">
+                {BATCH_SIZE_OPTIONS.map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    onClick={() => setBatchLimit(size)}
+                    className={`rounded-lg px-2 py-1 font-data text-[11px] font-medium transition ${
+                      batchLimit === size
+                        ? "bg-[#191F2E] text-white"
+                        : "text-[#8E98AD] hover:text-white"
+                    }`}
+                  >
+                    {size}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:max-w-xs">
+            <label htmlFor="radar-search-input" className="sr-only">
+              Filter live pools by symbol, name, mint, or DEX
+            </label>
+            <input
+              id="radar-search-input"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter symbol, mint, or DEX..."
+              className="min-h-[34px] w-full min-w-0 rounded-xl border border-[#202738] bg-[#121620] px-3 py-1 font-data text-xs text-white placeholder:text-[#8E98AD] outline-none focus:border-[#14F195]"
+            />
           </div>
         </div>
 
@@ -269,10 +562,10 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
           </div>
         )}
 
-        {/* 7 Discovery Filters */}
-        <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Discovery filters">
+        {/* 7 Discovery Filters (instant client-side filter over full accumulated live feed) */}
+        <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Discovery filters">
           {FILTER_OPTIONS.map((opt) => {
-            const count = radarData?.filter_counts?.[opt.id] ?? 0;
+            const count = filterCounts[opt.id] ?? 0;
             const selected = activeFilter === opt.id;
             return (
               <button
@@ -310,6 +603,9 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
           {candidates.map((cand) => {
             const prio = fmtPriority(cand.research_priority);
             const isExpanded = expandedPool === cand.pool_address;
+            const isNew =
+              newTokenSeenAt[cand.token_address] !== undefined &&
+              nowMs - newTokenSeenAt[cand.token_address] < NEW_BADGE_TTL_MS;
             const mcapDisplay =
               cand.market_cap_usd != null
                 ? fmtUsd(cand.market_cap_usd, true)
@@ -319,15 +615,23 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
 
             return (
               <div
-                key={cand.pool_address}
-                className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-3.5"
+                key={cand.token_address}
+                className={`rounded-2xl border bg-[#0C0F17] p-3.5 transition ${
+                  isNew ? "border-[#14F195]/50" : "border-[#202738]"
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
                     <TokenAvatar src={cand.image_url} symbol={cand.symbol} size={32} />
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-semibold text-white">
-                        {cand.symbol} <span className="font-normal text-[#8E98AD]">({cand.name})</span>
+                      <div className="flex items-center gap-1.5 truncate text-sm font-semibold text-white">
+                        <span>{cand.symbol}</span>
+                        {isNew && (
+                          <span className="rounded bg-[#0F2A21] px-1.5 py-0.5 font-data text-[9px] font-bold text-[#14F195]">
+                            NEW
+                          </span>
+                        )}
+                        <span className="truncate font-normal text-[#8E98AD]">({cand.name})</span>
                       </div>
                       <div className="truncate font-data text-[11px] text-[#8E98AD]">
                         {shortAddr(cand.token_address)} · {cand.dex} · Age {fmtPoolAge(cand.pool_age_hours)}
@@ -398,9 +702,9 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
 
           {candidates.length === 0 && (
             <div className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-6 text-center text-xs text-[#8E98AD]">
-              {loading
+              {initialLoading || syncing
                 ? "Fetching live Solana pools from CoinGecko Analyst API..."
-                : "No pools matched this filter in the current scan. Switch to All Scanned or refresh."}
+                : "No pools matched this filter or search query in the current live stream."}
             </div>
           )}
         </div>
@@ -423,6 +727,9 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
             <tbody className="divide-y divide-[#202738]/70">
               {candidates.map((cand) => {
                 const isExpanded = expandedPool === cand.pool_address;
+                const isNew =
+                  newTokenSeenAt[cand.token_address] !== undefined &&
+                  nowMs - newTokenSeenAt[cand.token_address] < NEW_BADGE_TTL_MS;
                 const prio = fmtPriority(cand.research_priority);
                 const mcapDisplay =
                   cand.market_cap_usd != null
@@ -432,14 +739,23 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                     : "Unavailable";
 
                 return (
-                  <Fragment key={cand.pool_address}>
-                    <tr className="transition hover:bg-[#191F2E]/50">
+                  <Fragment key={cand.token_address}>
+                    <tr
+                      className={`transition hover:bg-[#191F2E]/50 ${
+                        isNew ? "bg-[#0F2A21]/25" : ""
+                      }`}
+                    >
                       <td className="py-3.5 pr-3">
                         <div className="flex items-center gap-2.5">
                           <TokenAvatar src={cand.image_url} symbol={cand.symbol} size={28} />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="font-semibold text-white">{cand.symbol}</span>
+                              {isNew && (
+                                <span className="rounded bg-[#0F2A21] px-1.5 py-0.5 font-data text-[9px] font-bold text-[#14F195]">
+                                  NEW
+                                </span>
+                              )}
                               <span className="max-w-[140px] truncate text-[#8E98AD]">{cand.name}</span>
                             </div>
                             <div className="flex items-center gap-1.5 font-data text-[11px] text-[#8E98AD]">
@@ -520,9 +836,9 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
               {candidates.length === 0 && (
                 <tr>
                   <td colSpan={8} className="py-8 text-center text-sm text-[#8E98AD]">
-                    {loading
+                    {initialLoading || syncing
                       ? "Fetching live Solana pools and evaluating 6 research dimensions..."
-                      : "No pools matched this filter in the current scan. Switch to All Scanned or refresh."}
+                      : "No pools matched this filter or search query in the current live stream."}
                   </td>
                 </tr>
               )}
@@ -530,12 +846,37 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
           </table>
         </div>
 
+        {/* Multi-Page Expansion Controls */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#202738] pt-4">
+          <div className="font-data text-xs text-[#8E98AD]">
+            Showing <strong className="text-white">{candidates.length}</strong> of{" "}
+            <strong className="text-white">{allCandidates.length}</strong> tracked pools · Sync cycles:{" "}
+            {syncCycleCount}
+            {lastSyncedAt ? ` · Last synced ${fmtTimestamp(lastSyncedAt)}` : ""}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {loadedPage < MAX_RADAR_PAGES && allCandidates.length < MAX_ACCUMULATED_POOLS && (
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={loadingMore || syncing}
+                className="min-h-[38px] rounded-xl border border-[#14F195]/40 bg-[#0F2A21] px-4 py-1.5 text-xs font-semibold text-[#14F195] transition hover:border-[#14F195] disabled:opacity-50"
+              >
+                {loadingMore
+                  ? `Scanning CoinGecko page ${loadedPage + 1}...`
+                  : `Load more pools (+${batchLimit}, page ${loadedPage + 1}/${MAX_RADAR_PAGES})`}
+              </button>
+            )}
+          </div>
+        </div>
+
         {/* Source Attribution & Methodology Footer */}
-        {radarData && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#202738] bg-[#0C0F17] px-3.5 py-2.5 text-[11px] text-[#8E98AD]">
-            <span>{radarData.methodology_note}</span>
+        {radarMeta && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#202738] bg-[#0C0F17] px-3.5 py-2.5 text-[11px] text-[#8E98AD]">
+            <span>{radarMeta.methodology_note}</span>
             <span className="shrink-0 font-data text-[#CBD5E1]">
-              {radarData.attribution} · Updated {fmtTimestamp(radarData.generated_at)}
+              {radarMeta.attribution} · Updated {fmtTimestamp(radarMeta.generated_at)}
             </span>
           </div>
         )}
@@ -684,4 +1025,3 @@ function DimensionBreakdown({ cand }: { cand: RadarCandidate }) {
     </div>
   );
 }
-

@@ -279,6 +279,68 @@ def test_all_seven_radar_filters_and_api_endpoint() -> None:
         # Invalid weight sum -> HTTP 400
         r_bad_w = client.get("/api/v1/radar/discover?w_market_activity=80")
         assert r_bad_w.status_code == 400
+
+        # Pagination & limit bounds: limit=24 accepted, page=6 rejected (max 5)
+        r_limit_ok = client.get("/api/v1/radar/discover?limit=24&page=1")
+        assert r_limit_ok.status_code == 200
+        r_page_bad = client.get("/api/v1/radar/discover?page=6")
+        assert r_page_bad.status_code == 422
     finally:
         scout._latest_feed = orig_feed
+
+
+async def test_radar_multi_page_accumulation_grows_beyond_single_batch(monkeypatch) -> None:
+    """Scanning page 1 then page 2 with accumulate=True merges unique tokens beyond 8-12."""
+    from app.agent.scout import TailGuardScout
+
+    scout = TailGuardScout()
+    now_rcpt = RawDataReceipt(
+        endpoint="/onchain/networks/solana/trending_pools",
+        fetched_at=datetime.now(UTC),
+        sha256_prefix="pagetest1234",
+        status_code=200,
+        latency_ms=10.0,
+    )
+
+    def _pool(idx: int, endpoint: str) -> PoolSnapshot:
+        return PoolSnapshot(
+            pool_address=f"PoolPage{idx:02d}" + "1" * 34,
+            name=f"TOK{idx} / SOL",
+            dex="raydium",
+            base_token_address=f"MintPage{idx:02d}" + "1" * 34,
+            base_price_usd=0.05,
+            fdv_usd=1_000_000.0,
+            reserve_usd=200_000.0,
+            volume_h1_usd=20_000.0,
+            volume_h24_usd=300_000.0,
+            source_endpoint=endpoint,
+        )
+
+    async def fake_trending(page: int = 1, duration: str = "1h"):
+        offset = (page - 1) * 10
+        return [_pool(offset + i, "/onchain/networks/solana/trending_pools") for i in range(1, 11)], now_rcpt
+
+    async def fake_new(page: int = 1):
+        offset = 100 + (page - 1) * 10
+        return [_pool(offset + i, "/onchain/networks/solana/new_pools") for i in range(1, 6)], now_rcpt
+
+    async def fake_inspect_pool(pool: PoolSnapshot, **kwargs):
+        return _make_report(
+            symbol=pool.name.split(" / ")[0],
+            token_address=pool.base_token_address,
+            pool_address=pool.pool_address,
+            source_endpoint=pool.source_endpoint,
+        )
+
+    monkeypatch.setattr(scout.cg, "get_trending_pools", fake_trending)
+    monkeypatch.setattr(scout.cg, "get_new_pools", fake_new)
+    monkeypatch.setattr(scout, "inspect_pool", fake_inspect_pool)
+
+    batch1 = await scout.scan_solana_long_tail(limit=12, page=1, accumulate=True)
+    assert len(batch1) == 12
+
+    batch2 = await scout.scan_solana_long_tail(limit=12, page=2, accumulate=True)
+    assert len(batch2) == 24
+    assert len({r.dossier.token_address for r in batch2}) == 24
+
 

@@ -309,7 +309,9 @@ async def radar_discover(
     request: Request,
     filter: RadarFilter = Query(default=RadarFilter.ALL),
     refresh: bool = Query(default=False),
-    limit: int = Query(default=8, ge=1, le=12),
+    limit: int = Query(default=12, ge=1, le=24),
+    page: int = Query(default=1, ge=1, le=5),
+    accumulate: bool = Query(default=True),
     w_market_activity: int = Query(default=20, ge=0, le=100),
     w_liquidity_quality: int = Query(default=20, ge=0, le=100),
     w_holder_dynamics: int = Query(default=15, ge=0, le=100),
@@ -317,7 +319,7 @@ async def radar_discover(
     w_trading_behavior: int = Query(default=15, ge=0, le=100),
     w_data_reliability: int = Query(default=15, ge=0, le=100),
 ) -> RadarFeedResponse:
-    """Evidence-based Long-Tail Intelligence Radar with configurable Opportunity Score & 7 filters."""
+    """Evidence-based Long-Tail Intelligence Radar with live pagination, rolling accumulation & 7 filters."""
     try:
         weights = OpportunityWeights(
             market_activity=w_market_activity,
@@ -330,17 +332,22 @@ async def radar_discover(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    if refresh or not scout.latest_feed:
-        rate_limiter.check(request, bucket="scout")
+    if refresh or page > 1 or not scout.latest_feed:
+        rate_limiter.check(request, bucket="radar")
         try:
-            reports = await scout.scan_solana_long_tail(limit=limit, use_llm=False)
+            reports = await scout.scan_solana_long_tail(
+                limit=limit,
+                use_llm=False,
+                page=page,
+                accumulate=accumulate,
+            )
         except Exception as exc:
             raise HTTPException(
                 status_code=502,
                 detail=f"CoinGecko radar scan failed: {sanitize_error_message(exc)}",
             ) from exc
     else:
-        reports = scout.latest_feed[:limit]
+        reports = scout.latest_feed if accumulate else scout.latest_feed[:limit]
 
     return radar_engine.build_radar_feed(reports, active_filter=filter, weights=weights)
 

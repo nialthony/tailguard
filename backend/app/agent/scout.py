@@ -141,6 +141,7 @@ class TailGuardScout:
         self.token_inspector = token_inspector or SolanaTokenInspector()
 
         self._latest_feed: list[ScoutReport] = []
+        self._radar_cache: dict[str, ScoutReport] = {}
         self._last_scan_at: datetime | None = None
         self._mcp_tools_count: int = 0
         self._daemon_task: asyncio.Task[None] | None = None
@@ -341,35 +342,86 @@ class TailGuardScout:
             policy_gate_override=policy_gate_override,
         )
 
-    async def scan_solana_long_tail(self, limit: int = 6, use_llm: bool = False) -> list[ScoutReport]:
-        """Autonomous scan across trending + newly launched Solana DEX pools."""
+    async def scan_solana_long_tail(
+        self,
+        limit: int = 12,
+        use_llm: bool = False,
+        *,
+        page: int = 1,
+        accumulate: bool = False,
+        max_cache_size: int = 60,
+    ) -> list[ScoutReport]:
+        """Autonomous scan across trending + newly launched Solana DEX pools.
+
+        Uses bounded concurrency to respect CoinGecko Analyst API rate limits and
+        optionally merges newly discovered pools into a rolling cache so Radar
+        streams grow beyond a single small batch.
+        """
         (trending, r_trending), (new_pools, r_new) = await asyncio.gather(
-            self.cg.get_trending_pools(page=1),
-            self.cg.get_new_pools(page=1),
+            self.cg.get_trending_pools(page=page),
+            self.cg.get_new_pools(page=page),
         )
 
-        # Blend top trending + fresh new launches, deduplicated by base token
+        # Interleave trending + fresh new launches so both discovery streams scale with limit
         candidates: list[tuple[PoolSnapshot, RawDataReceipt]] = []
         seen_tokens: set[str] = set()
-        for pool, rcpt in [(p, r_trending) for p in trending[: max(1, limit - 2)]] + [
-            (p, r_new) for p in new_pools[:3]
-        ]:
-            if pool.base_token_address and pool.base_token_address not in seen_tokens:
-                seen_tokens.add(pool.base_token_address)
-                candidates.append((pool, rcpt))
-            if len(candidates) >= limit:
-                break
+        t_idx = 0
+        n_idx = 0
+        while len(candidates) < limit and (t_idx < len(trending) or n_idx < len(new_pools)):
+            # 2 trending pools for every 1 new launch pool (keeps fresh launches well-represented)
+            for _ in range(2):
+                while t_idx < len(trending) and len(candidates) < limit:
+                    pool = trending[t_idx]
+                    t_idx += 1
+                    if pool.base_token_address and pool.base_token_address not in seen_tokens:
+                        seen_tokens.add(pool.base_token_address)
+                        candidates.append((pool, r_trending))
+                        break
+            while n_idx < len(new_pools) and len(candidates) < limit:
+                pool = new_pools[n_idx]
+                n_idx += 1
+                if pool.base_token_address and pool.base_token_address not in seen_tokens:
+                    seen_tokens.add(pool.base_token_address)
+                    candidates.append((pool, r_new))
+                    break
+
+        sem = asyncio.Semaphore(6)
+
+        async def _bounded_inspect(p: PoolSnapshot, rcpt: RawDataReceipt) -> ScoutReport:
+            async with sem:
+                return await self.inspect_pool(
+                    p, pool_receipt=rcpt, use_llm=use_llm, include_rwa=False
+                )
 
         reports = await asyncio.gather(
-            *[
-                self.inspect_pool(p, pool_receipt=rcpt, use_llm=use_llm, include_rwa=False)
-                for p, rcpt in candidates
-            ],
+            *[_bounded_inspect(p, rcpt) for p, rcpt in candidates],
             return_exceptions=True,
         )
         valid = [r for r in reports if isinstance(r, ScoutReport)]
-        self._latest_feed = valid
         self._last_scan_at = datetime.now(UTC)
+
+        for r in valid:
+            self._radar_cache[r.dossier.token_address] = r
+
+        # Trim rolling cache to freshest max_cache_size tokens
+        if len(self._radar_cache) > max_cache_size:
+            sorted_cached = sorted(
+                self._radar_cache.values(),
+                key=lambda rep: rep.dossier.generated_at,
+                reverse=True,
+            )[:max_cache_size]
+            self._radar_cache = {rep.dossier.token_address: rep for rep in sorted_cached}
+
+        if accumulate:
+            merged = sorted(
+                self._radar_cache.values(),
+                key=lambda rep: (rep.dossier.generated_at, rep.dossier.metrics.volume_h24_usd),
+                reverse=True,
+            )
+            self._latest_feed = merged
+            return merged
+
+        self._latest_feed = valid
         return valid
 
     def start_background_daemon(self, interval_seconds: int = 90) -> None:
