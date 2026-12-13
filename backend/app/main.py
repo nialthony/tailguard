@@ -147,6 +147,8 @@ class InspectTokenRequest(BaseModel):
 class SwapPrepareRequest(BaseModel):
     token_address: str = Field(min_length=32, max_length=60)
     amount_usd: float = Field(default=50.0, gt=0, le=100_000)
+    input_currency: str = Field(default="USDC", pattern="^(USDC|USDT|SOL)$")
+    input_amount: float | None = Field(default=None, gt=0, le=100_000)
     user_public_key: str = ""
     side: str = Field(default="buy", description="buy | hedge")
     slippage_bps: int = Field(default=100, ge=1, le=MAX_ALLOWED_SLIPPAGE_BPS)
@@ -570,10 +572,10 @@ async def wallet_pnl(wallet_address: str, request: Request) -> dict[str, Any]:
 
 @app.get("/api/v1/assets/logos")
 async def asset_logos() -> dict[str, Any]:
-    """Returns official CoinGecko token logos for core Solana and RWA assets."""
+    """Returns official CoinGecko token logos and live USD spot prices for core assets."""
     try:
-        logos, receipt = await scout.cg.get_canonical_logos()
-        return {"logos": logos, "receipt": receipt.model_dump()}
+        logos, prices_usd, receipt = await scout.cg.get_canonical_assets()
+        return {"logos": logos, "prices_usd": prices_usd, "receipt": receipt.model_dump()}
     except Exception as exc:
         raise HTTPException(
             status_code=502, detail=f"CoinGecko logo fetch failed: {sanitize_error_message(exc)}"
@@ -633,6 +635,27 @@ async def prepare_guarded_swap(req: SwapPrepareRequest, request: Request) -> Gua
     mint = validate_solana_pubkey(req.token_address, "token_address")
     user_pk = validate_solana_pubkey(req.user_public_key, "user_public_key") if req.user_public_key.strip() else ""
 
+    effective_amount_usd = req.amount_usd
+    effective_input_amount = req.input_amount
+    if req.input_currency == "SOL":
+        try:
+            _logos, prices_usd, _rcpt = await scout.cg.get_canonical_assets()
+            sol_price = prices_usd.get("SOL", 0.0)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Live SOL price unavailable for PolicyGate USD cap check: {sanitize_error_message(exc)}",
+            ) from exc
+        if sol_price <= 0:
+            raise HTTPException(
+                status_code=502,
+                detail="Live SOL price unavailable for PolicyGate USD cap check.",
+            )
+        if effective_input_amount is not None:
+            effective_amount_usd = round(effective_input_amount * sol_price, 2)
+        else:
+            effective_input_amount = round(effective_amount_usd / sol_price, 6)
+
     # Build an isolated request-scoped PolicyGate merged with caller's Devnet PolicyConfig PDA
     # (never mutates global scout.policy_gate across users).
     request_gate = await anchor_client.resolve_request_policy_gate(scout.policy_gate, user_pk)
@@ -641,7 +664,7 @@ async def prepare_guarded_swap(req: SwapPrepareRequest, request: Request) -> Gua
         report = await scout.inspect_token_address(
             mint,
             user_prompt=req.user_prompt,
-            trade_amount_usd=req.amount_usd,
+            trade_amount_usd=effective_amount_usd,
             slippage_bps=req.slippage_bps,
             use_llm=bool(req.user_prompt),
             include_rwa=(req.side == "hedge"),
@@ -659,12 +682,14 @@ async def prepare_guarded_swap(req: SwapPrepareRequest, request: Request) -> Gua
     return await jupiter.prepare_guarded_swap(
         policy_gate=request_gate,
         dossier=report.dossier,
-        amount_usd=req.amount_usd,
+        amount_usd=effective_amount_usd,
         user_public_key=user_pk,
         side=req.side,
         output_mint_override=output_override,
         slippage_bps=req.slippage_bps,
         grounding=report.grounding_audit,
+        input_currency=req.input_currency,
+        input_amount_ui=effective_input_amount,
     )
 
 

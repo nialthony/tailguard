@@ -20,25 +20,25 @@ interface HistoricalTimelineCardProps {
 function verdictBadgeClass(verdict: string): string {
   switch (verdict) {
     case "ALLOW":
-      return "border-[#14F195]/40 bg-[#0F2A21] text-[#14F195]";
+      return "bg-[#14F195]/10 text-[#14F195]";
     case "CAUTION":
     case "WARN":
-      return "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]";
+      return "bg-[#F59E0B]/12 text-[#F59E0B]";
     case "UNKNOWN":
-      return "border-[#94A3B8]/40 bg-[#1B2230] text-[#CBD5E1]";
+      return "bg-[#1e2025] text-[#c9cdd4]";
     default:
-      return "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]";
+      return "bg-[#FF5C7A]/12 text-[#FF5C7A]";
   }
 }
 
 function observationBadgeClass(label: string): string {
   if (label === "CURRENT_LIVE_OBSERVATION") {
-    return "border-[#14F195]/35 bg-[#0F2A21] text-[#14F195]";
+    return "text-[#14F195]";
   }
   if (label === "SIMULATED_TEST_FIXTURE") {
-    return "border-[#F59E0B]/35 bg-[#271E0F] text-[#FCD34D]";
+    return "text-[#F59E0B]";
   }
-  return "border-[#38BDF8]/35 bg-[#0F1E2E] text-[#7DD3FC]";
+  return "text-[#8a919e]";
 }
 
 export function HistoricalTimelineCard({
@@ -78,21 +78,21 @@ export function HistoricalTimelineCard({
   };
 
   return (
-    <div className="rounded-3xl border border-[#202738] bg-[#121620] p-5 sm:p-6">
+    <div className="rounded-2xl bg-[#111215] p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold text-white">
-              Historical Forensics &amp; Risk Timeline ({symbol})
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h3 className="text-sm font-medium text-white">
+              Historical Risk Timeline ({symbol})
             </h3>
             {timeline && (
-              <span className="rounded-lg border border-[#202738] bg-[#0C0F17] px-2 py-0.5 font-data text-[10px] text-[#8E98AD]">
-                {timeline.snapshot_count} snapshot{timeline.snapshot_count === 1 ? "" : "s"} · {timeline.persistence_mode}
+              <span className="font-data text-[11px] text-[#7a818e]">
+                {timeline.snapshot_count} snapshot{timeline.snapshot_count === 1 ? "" : "s"}
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs leading-relaxed text-[#8E98AD]">
-            Tracks genuine SQLite forensic snapshots over time (liquidity, volume, volatility, holders, whale share, and verdict transitions). Never fabricates past history.
+          <p className="mt-1 text-xs leading-relaxed text-[#8a919e]">
+            Persisted snapshots tracking liquidity, volume, holders, whale concentration, and verdict transitions over time.
           </p>
         </div>
 
@@ -102,16 +102,16 @@ export function HistoricalTimelineCard({
               type="button"
               onClick={handleCapture}
               disabled={capturing || loading}
-              className="min-h-[36px] rounded-xl border border-[#14F195]/35 bg-[#0F2A21] px-3 py-1.5 text-xs font-semibold text-[#14F195] transition hover:border-[#14F195] disabled:opacity-50"
+              className="min-h-[34px] rounded-lg bg-[#14F195]/15 px-3 py-1.5 text-xs font-medium text-[#14F195] transition hover:bg-[#14F195]/25 disabled:opacity-50"
             >
-              {capturing ? "Capturing live snapshot..." : "Capture live snapshot"}
+              {capturing ? "Capturing..." : "Capture snapshot"}
             </button>
           )}
           <button
             type="button"
             onClick={loadHistory}
             disabled={loading}
-            className="min-h-[36px] rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-1.5 text-xs font-medium text-[#CBD5E1] transition hover:border-[#2E374E] hover:text-white disabled:opacity-50"
+            className="min-h-[34px] rounded-lg bg-[#17181c] px-3 py-1.5 text-xs font-medium text-[#c9cdd4] transition hover:bg-[#282b31] hover:text-white disabled:opacity-50"
           >
             {loading ? "Loading..." : "Refresh"}
           </button>
@@ -129,18 +129,18 @@ export function HistoricalTimelineCard({
 
       {timeline && (
         <div className="mt-4 space-y-4">
-          <div className="rounded-xl border border-[#202738] bg-[#0C0F17] px-3.5 py-2.5 text-xs leading-relaxed text-[#CBD5E1]">
+          <div className="rounded-xl bg-[#17181c] px-3.5 py-2.5 text-xs leading-relaxed text-[#c9cdd4]">
             {timeline.honesty_note}
           </div>
 
           {timeline.latest_deltas && (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3">
-                <div className="text-[11px] text-[#8E98AD]">Liquidity Delta</div>
+              <div className="rounded-xl bg-[#17181c] p-3">
+                <div className="text-[11px] text-[#8a919e]">Liquidity Delta</div>
                 <div
                   className={`mt-1 font-data text-xs font-semibold ${
                     timeline.latest_deltas.liquidity_delta_usd < 0
-                      ? "text-[#FDA4AF]"
+                      ? "text-[#FF5C7A]"
                       : timeline.latest_deltas.liquidity_delta_usd > 0
                       ? "text-[#14F195]"
                       : "text-white"
@@ -155,20 +155,20 @@ export function HistoricalTimelineCard({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3">
-                <div className="text-[11px] text-[#8E98AD]">Holder Delta</div>
+              <div className="rounded-xl bg-[#17181c] p-3">
+                <div className="text-[11px] text-[#8a919e]">Holder Delta</div>
                 <div className="mt-1 font-data text-xs font-semibold text-white">
                   {timeline.latest_deltas.holder_count_delta >= 0 ? "+" : ""}
                   {timeline.latest_deltas.holder_count_delta}
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3">
-                <div className="text-[11px] text-[#8E98AD]">Non-LP Top 10 Delta</div>
+              <div className="rounded-xl bg-[#17181c] p-3">
+                <div className="text-[11px] text-[#8a919e]">Non-LP Top 10 Delta</div>
                 <div
                   className={`mt-1 font-data text-xs font-semibold ${
                     timeline.latest_deltas.non_lp_top10_delta_pct > 0
-                      ? "text-[#FCD34D]"
+                      ? "text-[#F59E0B]"
                       : "text-white"
                   }`}
                 >
@@ -177,12 +177,12 @@ export function HistoricalTimelineCard({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3">
-                <div className="text-[11px] text-[#8E98AD]">Safety Score Delta</div>
+              <div className="rounded-xl bg-[#17181c] p-3">
+                <div className="text-[11px] text-[#8a919e]">Safety Score Delta</div>
                 <div
                   className={`mt-1 font-data text-xs font-semibold ${
                     timeline.latest_deltas.safety_score_delta < 0
-                      ? "text-[#FDA4AF]"
+                      ? "text-[#FF5C7A]"
                       : timeline.latest_deltas.safety_score_delta > 0
                       ? "text-[#14F195]"
                       : "text-white"
@@ -237,26 +237,26 @@ export function HistoricalTimelineCard({
                 {timeline.points.map((pt) => (
                   <div
                     key={pt.id}
-                    className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3 text-xs"
+                    className="rounded-xl bg-[#17181c] p-3 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <span
-                          className={`rounded-md border px-2 py-0.5 font-data text-[10px] font-semibold ${observationBadgeClass(
+                          className={`font-data text-[10px] font-medium ${observationBadgeClass(
                             pt.observation_label
                           )}`}
                         >
                           {pt.observation_label}
                         </span>
                         <span
-                          className={`rounded-md border px-2 py-0.5 font-data text-[10px] font-semibold ${verdictBadgeClass(
+                          className={`rounded-md px-2 py-0.5 font-data text-[10px] font-semibold ${verdictBadgeClass(
                             pt.verdict
                           )}`}
                         >
                           {pt.verdict} ({pt.safety_score}/100)
                         </span>
                       </div>
-                      <span className="font-data text-[11px] text-[#8E98AD]">
+                      <span className="font-data text-[11px] text-[#7a818e]">
                         {fmtTimestamp(pt.captured_at)}
                       </span>
                     </div>

@@ -292,17 +292,20 @@ class CoinGeckoAnalystClient:
         )
         return (payload if isinstance(payload, list) else []), receipt
 
-    async def get_canonical_logos(self) -> tuple[dict[str, str], RawDataReceipt]:
-        """Fetches official CoinGecko asset logos for USDC, SOL, JUP, BONK, Gold, and Berkshire xStock."""
+    async def get_canonical_assets(
+        self,
+    ) -> tuple[dict[str, str], dict[str, float], RawDataReceipt]:
+        """Fetches official CoinGecko asset logos and live USD spot prices for core assets."""
         path = "/coins/markets"
-        ids = "usd-coin,solana,jupiter-exchange-solana,bonk,pax-gold,berkshire-hathaway-xstock"
+        ids = "usd-coin,tether,solana,jupiter-exchange-solana,bonk,pax-gold,berkshire-hathaway-xstock"
         payload, receipt = await self._request(
             path,
             params={"vs_currency": "usd", "ids": ids, "per_page": 20},
-            ttl=3600.0,
+            ttl=60.0,
         )
         id_to_symbol = {
             "usd-coin": "USDC",
+            "tether": "USDT",
             "solana": "SOL",
             "jupiter-exchange-solana": "JUP",
             "bonk": "BONK",
@@ -310,10 +313,22 @@ class CoinGeckoAnalystClient:
             "berkshire-hathaway-xstock": "BRK.Bx",
         }
         logos: dict[str, str] = {}
+        prices_usd: dict[str, float] = {}
         for item in payload if isinstance(payload, list) else []:
             cid = item.get("id", "")
+            if cid not in id_to_symbol:
+                continue
+            sym = id_to_symbol[cid]
             img = item.get("image")
-            if cid in id_to_symbol and isinstance(img, str) and img:
-                logos[id_to_symbol[cid]] = img
+            if isinstance(img, str) and img:
+                logos[sym] = img
+            price = to_float(item.get("current_price"), 0.0)
+            if price > 0:
+                prices_usd[sym] = price
+        return logos, prices_usd, receipt
+
+    async def get_canonical_logos(self) -> tuple[dict[str, str], RawDataReceipt]:
+        """Fetches official CoinGecko asset logos for USDC, USDT, SOL, JUP, BONK, Gold, and Berkshire xStock."""
+        logos, _prices, receipt = await self.get_canonical_assets()
         return logos, receipt
 

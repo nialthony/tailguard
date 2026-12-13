@@ -2,20 +2,20 @@
 
 :root {
   color-scheme: dark;
-  --font-jakarta: "Plus Jakarta Sans";
+  --font-jakarta: "Instrument Sans";
   --font-plex-mono: "IBM Plex Mono";
-  --tg-canvas: #08090d;
-  --tg-surface: #121620;
-  --tg-well: #0c0f17;
-  --tg-hover: #191f2e;
-  --tg-border: #202738;
-  --tg-border-strong: #2e374e;
+  --tg-canvas: #0a0b0d;
+  --tg-surface: #111215;
+  --tg-well: #17181c;
+  --tg-hover: #1e2025;
+  --tg-border: #1e2025;
+  --tg-border-strong: #282b31;
   --tg-text: #ffffff;
-  --tg-text-secondary: #cbd5e1;
-  --tg-text-muted: #8e98ad;
+  --tg-text-secondary: #c9cdd4;
+  --tg-text-muted: #8a919e;
   --tg-accent: #14f195;
   --tg-accent-hover: #2bf5a1;
-  --tg-danger: #f43f5e;
+  --tg-danger: #ff5c7a;
   --tg-caution: #f59e0b;
 }
 
@@ -27,6 +27,8 @@
     font-family: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
     min-height: 100vh;
     overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   a[href],

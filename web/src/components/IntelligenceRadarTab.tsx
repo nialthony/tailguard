@@ -40,10 +40,10 @@ const FILTER_OPTIONS: { id: RadarFilterId; label: string }[] = [
 ];
 
 const VERDICT_STYLE: Record<Verdict, string> = {
-  ALLOW: "border-[#14F195]/30 bg-[#0F2A21] text-[#14F195]",
-  CAUTION: "border-[#F59E0B]/35 bg-[#271E0F] text-[#FCD34D]",
-  BLOCK: "border-[#F43F5E]/35 bg-[#2A1219] text-[#FDA4AF]",
-  UNKNOWN: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
+  ALLOW: "bg-[#14F195]/10 text-[#14F195]",
+  CAUTION: "bg-[#F59E0B]/12 text-[#F59E0B]",
+  BLOCK: "bg-[#FF5C7A]/12 text-[#FF5C7A]",
+  UNKNOWN: "bg-[#F59E0B]/12 text-[#F59E0B]",
 };
 
 const INTERVAL_OPTIONS: { seconds: number; label: string }[] = [
@@ -363,41 +363,36 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
 
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6">
-      {/* Header & Live Stream Controls */}
-      <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
+      {/* Header & Live Stream Controls (Mirrorlane borderless editorial style) */}
+      <section className="min-w-0 rounded-2xl bg-[#111215] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="inline-flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3 font-data text-xs">
               <span
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 font-data text-[11px] font-semibold ${
-                  isLiveRunning
-                    ? "border-[#14F195]/35 bg-[#0F2A21] text-[#14F195]"
-                    : "border-[#F59E0B]/35 bg-[#271E0F] text-[#FCD34D]"
+                className={`inline-flex items-center gap-1.5 font-medium ${
+                  isLiveRunning ? "text-[#14F195]" : "text-[#F59E0B]"
                 }`}
               >
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    isLiveRunning ? "animate-pulse bg-[#14F195]" : "bg-[#FCD34D]"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isLiveRunning ? "animate-pulse bg-[#14F195]" : "bg-[#F59E0B]"
                   }`}
                 />
                 {syncing
-                  ? "SYNCING LIVE..."
+                  ? "Syncing..."
                   : isLiveRunning
-                  ? `LIVE STREAM · Next sync ${countdownSec}s`
-                  : "AUTO-SYNC PAUSED"}
+                  ? `Live · ${countdownSec}s`
+                  : "Paused"}
               </span>
-              <span className="rounded-lg border border-[#202738] bg-[#0C0F17] px-2.5 py-0.5 font-data text-[11px] text-[#CBD5E1]">
-                {allCandidates.length} live Solana pools tracked (max {MAX_ACCUMULATED_POOLS})
-              </span>
-              <span className="rounded-lg border border-[#202738] bg-[#0C0F17] px-2.5 py-0.5 font-data text-[11px] text-[#8E98AD]">
-                CoinGecko Analyst API
+              <span className="text-[#7a818e]">
+                {allCandidates.length} pools tracked
               </span>
             </div>
-            <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-white sm:text-xl">
+            <h1 className="mt-2 text-lg font-medium tracking-[-0.025em] text-white sm:text-xl">
               Long-Tail Intelligence Radar
             </h1>
-            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8E98AD] sm:text-sm">
-              Continuously discovers live Solana trending and newly launched pools, merges new tokens automatically without manual refresh, and scores 6 evidence dimensions before an agent prepares any transaction.
+            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8a919e] sm:text-sm">
+              Discovers trending and newly launched Solana pools automatically and scores 6 evidence dimensions before execution.
             </p>
           </div>
 
@@ -405,15 +400,15 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
             <button
               type="button"
               onClick={() => setShowWeights((v) => !v)}
-              className="min-h-[40px] rounded-xl border border-[#202738] bg-[#0C0F17] px-3.5 py-2 text-xs font-semibold text-[#CBD5E1] transition hover:border-[#2E374E] hover:text-white"
+              className="min-h-[36px] rounded-lg bg-[#17181c] px-3.5 py-2 text-xs font-medium text-[#c9cdd4] transition hover:bg-[#282b31] hover:text-white"
             >
-              {showWeights ? "Hide weights" : "Configure weights"}
+              {showWeights ? "Hide weights" : "Weights"}
             </button>
             <button
               type="button"
               onClick={handleManualRefresh}
               disabled={syncing}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl bg-[#14F195] px-4 py-2 text-xs font-bold text-[#08090D] transition hover:bg-[#2BF5A1] disabled:opacity-50"
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-lg bg-[#14F195] px-4 py-2 text-xs font-semibold text-[#0a0b0d] transition hover:bg-[#2BF5A1] disabled:opacity-50"
             >
               <RefreshIcon className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
               {syncing ? "Syncing..." : "Sync now"}
@@ -422,11 +417,11 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
         </div>
 
         {/* Live Stream Toolbar: Interval, Batch Size, Instant Search */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#202738] bg-[#0C0F17] p-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#17181c] p-3">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
-              <span className="font-data text-[11px] text-[#8E98AD]">Auto-update:</span>
-              <div className="inline-flex rounded-xl border border-[#202738] bg-[#121620] p-0.5">
+              <span className="font-data text-[11px] text-[#7a818e]">Auto-update</span>
+              <div className="inline-flex rounded-lg bg-[#111215] p-0.5">
                 {INTERVAL_OPTIONS.map((opt) => (
                   <button
                     key={opt.seconds}
@@ -435,12 +430,12 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                       setIntervalSec(opt.seconds);
                       if (opt.seconds > 0) setCountdownSec(opt.seconds);
                     }}
-                    className={`rounded-lg px-2.5 py-1 font-data text-[11px] font-medium transition ${
+                    className={`rounded-md px-2.5 py-1 font-data text-[11px] font-medium transition ${
                       intervalSec === opt.seconds
                         ? opt.seconds === 0
-                          ? "bg-[#271E0F] text-[#FCD34D]"
-                          : "bg-[#0F2A21] text-[#14F195]"
-                        : "text-[#8E98AD] hover:text-white"
+                          ? "bg-[#282b31] text-[#F59E0B]"
+                          : "bg-[#14F195]/15 text-[#14F195]"
+                        : "text-[#8a919e] hover:text-white"
                     }`}
                   >
                     {opt.label}
@@ -450,17 +445,17 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
             </div>
 
             <div className="flex items-center gap-1.5">
-              <span className="font-data text-[11px] text-[#8E98AD]">Batch:</span>
-              <div className="inline-flex rounded-xl border border-[#202738] bg-[#121620] p-0.5">
+              <span className="font-data text-[11px] text-[#7a818e]">Batch</span>
+              <div className="inline-flex rounded-lg bg-[#111215] p-0.5">
                 {BATCH_SIZE_OPTIONS.map((size) => (
                   <button
                     key={size}
                     type="button"
                     onClick={() => setBatchLimit(size)}
-                    className={`rounded-lg px-2 py-1 font-data text-[11px] font-medium transition ${
+                    className={`rounded-md px-2 py-1 font-data text-[11px] font-medium transition ${
                       batchLimit === size
-                        ? "bg-[#191F2E] text-white"
-                        : "text-[#8E98AD] hover:text-white"
+                        ? "bg-[#282b31] text-white"
+                        : "text-[#8a919e] hover:text-white"
                     }`}
                   >
                     {size}
@@ -480,7 +475,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter symbol, mint, or DEX..."
-              className="min-h-[34px] w-full min-w-0 rounded-xl border border-[#202738] bg-[#121620] px-3 py-1 font-data text-xs text-white placeholder:text-[#8E98AD] outline-none focus:border-[#14F195]"
+              className="min-h-[34px] w-full min-w-0 rounded-lg bg-[#111215] px-3 py-1 font-data text-xs text-white placeholder:text-[#7a818e] outline-none"
             />
           </div>
         </div>
@@ -562,8 +557,8 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
           </div>
         )}
 
-        {/* 7 Discovery Filters (instant client-side filter over full accumulated live feed) */}
-        <div className="mt-4 flex flex-wrap gap-2" role="tablist" aria-label="Discovery filters">
+        {/* 7 Discovery Filters (borderless tonal tabs) */}
+        <div className="mt-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Discovery filters">
           {FILTER_OPTIONS.map((opt) => {
             const count = filterCounts[opt.id] ?? 0;
             const selected = activeFilter === opt.id;
@@ -574,14 +569,14 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveFilter(opt.id)}
-                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   selected
-                    ? "border-[#14F195] bg-[#0F2A21] text-[#14F195]"
-                    : "border-[#202738] bg-[#0C0F17] text-[#CBD5E1] hover:border-[#2E374E] hover:text-white"
+                    ? "bg-[#14F195]/15 text-[#14F195]"
+                    : "bg-[#17181c] text-[#c9cdd4] hover:bg-[#282b31] hover:text-white"
                 }`}
               >
                 <span>{opt.label}</span>
-                <span className="rounded-md bg-[#121620] px-1.5 py-0.5 font-data text-[10px] text-[#8E98AD]">
+                <span className="font-data text-[10px] opacity-75">
                   {count}
                 </span>
               </button>
@@ -805,11 +800,11 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                       </td>
                       <td className="py-3.5 pr-3 text-right">
                         <span
-                          className={`inline-block rounded-lg border px-2 py-0.5 font-data text-[11px] font-semibold ${VERDICT_STYLE[cand.risk_verdict]}`}
+                          className={`inline-block rounded-md px-2 py-0.5 font-data text-[11px] font-semibold ${VERDICT_STYLE[cand.risk_verdict]}`}
                         >
                           {cand.risk_verdict} ({cand.risk_tier})
                         </span>
-                        <div className="mt-0.5 font-data text-[10px] text-[#8E98AD]">
+                        <div className="mt-0.5 font-data text-[10px] text-[#7a818e]">
                           {cand.freshness_status} · {Math.round(cand.signals.evidence_coverage * 100)}% cov
                         </div>
                       </td>
@@ -817,7 +812,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                         <button
                           type="button"
                           onClick={() => onSelectForInvestigation(cand.report)}
-                          className="min-h-[36px] rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-1.5 text-xs font-semibold text-white transition hover:border-[#14F195] hover:text-[#14F195]"
+                          className="min-h-[34px] rounded-lg bg-[#17181c] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#282b31] hover:text-[#14F195]"
                         >
                           Investigate
                         </button>

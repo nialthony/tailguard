@@ -13,23 +13,23 @@ import {
 
 const OUTCOME_STYLE: Record<SimulationOutcome, { chip: string; border: string; label: string }> = {
   ALLOW: {
-    chip: "border-[#14F195]/35 bg-[#0F2A21] text-[#14F195]",
-    border: "border-[#14F195]/30",
+    chip: "bg-[#14F195]/10 text-[#14F195]",
+    border: "",
     label: "ALLOW (Preparation Eligible)",
   },
   WARN: {
-    chip: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
-    border: "border-[#F59E0B]/35",
+    chip: "bg-[#F59E0B]/12 text-[#F59E0B]",
+    border: "",
     label: "WARN (Review Required)",
   },
   BLOCK: {
-    chip: "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]",
-    border: "border-[#F43F5E]/40",
+    chip: "bg-[#FF5C7A]/12 text-[#FF5C7A]",
+    border: "",
     label: "BLOCK (Preparation Rejected)",
   },
   UNKNOWN: {
-    chip: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
-    border: "border-[#F59E0B]/40",
+    chip: "bg-[#F59E0B]/12 text-[#F59E0B]",
+    border: "",
     label: "UNKNOWN (Fail-Closed)",
   },
 };
@@ -104,22 +104,17 @@ export function RiskSimulatorPanel({
 
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6">
-      <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
+      <section className="min-w-0 rounded-2xl bg-[#111215] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="inline-flex flex-wrap items-center gap-2">
-              <span className="rounded-lg border border-[#14F195]/30 bg-[#0F2A21] px-2.5 py-0.5 font-data text-[11px] font-semibold text-[#14F195]">
-                SIMULATION ONLY (NO SWAP EXECUTED)
-              </span>
-              <span className="rounded-lg border border-[#202738] bg-[#0C0F17] px-2.5 py-0.5 font-data text-[11px] text-[#CBD5E1]">
-                Fail-closed on stale or missing data
-              </span>
+            <div className="font-data text-xs font-medium text-[#14F195]">
+              Simulation Only · No Swap Executed
             </div>
-            <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-white sm:text-xl">
+            <h1 className="mt-1.5 text-lg font-medium tracking-[-0.025em] text-white sm:text-xl">
               What-If Trade Risk Simulator
             </h1>
-            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8E98AD] sm:text-sm">
-              Test position size vs pool liquidity, real Jupiter route price impact, slippage bounds, Solana RPC/CoinGecko security findings, and PolicyGate compliance before preparing any transaction.
+            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8a919e] sm:text-sm">
+              Test position size vs pool liquidity, real Jupiter route price impact, slippage bounds, and PolicyGate compliance before preparing any transaction.
             </p>
           </div>
         </div>

@@ -849,3 +849,106 @@ async def test_phase05_telegram_killswitch_respects_configured_chat_id() -> None
         assert scout.policy_gate.policy.kill_switch_active is True
     finally:
         settings.telegram_chat_id = orig_chat
+
+
+@pytest.mark.asyncio
+async def test_jupiter_router_supports_sol_and_usdt_input_currencies(monkeypatch) -> None:
+    from datetime import datetime
+
+    from app.coingecko.schemas import RawDataReceipt, TokenHolder, TopTraderSnapshot, TradeRecord
+    from app.solana.jupiter import SOL_MINT, USDT_MINT, JupiterQuote
+
+    router = JupiterRouter()
+    gate = PolicyGate()
+    captured: list[tuple[str, int]] = []
+
+    async def fake_quote(*, input_mint: str, output_mint: str, amount_atomic: int, slippage_bps: int = 100):
+        captured.append((input_mint, amount_atomic))
+        return JupiterQuote(
+            input_mint=input_mint,
+            output_mint=output_mint,
+            in_amount=str(amount_atomic),
+            out_amount="250000000",
+            price_impact_pct=0.12,
+            slippage_bps=slippage_bps,
+            route_labels=["Orca"],
+        )
+
+    monkeypatch.setattr(router, "get_quote", fake_quote)
+
+    now_rcpt = RawDataReceipt(
+        endpoint="/onchain/networks/solana/tokens/jup/info",
+        fetched_at=datetime.now(UTC),
+        sha256_prefix="multi1234567890",
+        status_code=200,
+        latency_ms=10.0,
+    )
+    clean_dossier = ForensicsEngine().evaluate(
+        pool=PoolSnapshot(
+            pool_address="PoolCleanMulti1111111111111111111111111111",
+            name="JUP / USDC",
+            dex="orca",
+            base_token_address=SAMPLE_MINT,
+            base_price_usd=1.0,
+            reserve_usd=450_000.0,
+            volume_h24_usd=350_000.0,
+        ),
+        token_info=TokenInfoSnapshot(
+            address=SAMPLE_MINT,
+            symbol="JUP",
+            name="Jupiter",
+            decimals=6,
+            holder_count=25_000,
+            gt_score=90.0,
+            mint_authority="no",
+            freeze_authority="no",
+            is_honeypot="no",
+        ),
+        top_holders=[
+            TokenHolder(rank=1, address="WalletA", percentage=4.0),
+            TokenHolder(rank=2, address="WalletB", percentage=3.0),
+        ],
+        top_traders=[
+            TopTraderSnapshot(
+                address="TraderA",
+                total_buy_count=5,
+                total_buy_usd=4_000.0,
+                total_sell_count=2,
+                total_sell_usd=2_000.0,
+            )
+        ],
+        recent_trades=[
+            TradeRecord(
+                tx_hash="tx1",
+                block_timestamp=datetime.now(UTC).isoformat(),
+                kind="buy",
+                volume_usd=500.0,
+                wallet_address="BuyerWallet1",
+                is_anomalous=False,
+            )
+        ],
+        ohlcv_1m=[],
+        receipts=[now_rcpt],
+    )
+    assert clean_dossier.verdict == Verdict.ALLOW
+
+    res_sol = await router.prepare_guarded_swap(
+        policy_gate=gate,
+        dossier=clean_dossier,
+        amount_usd=100.0,
+        input_currency="SOL",
+        input_amount_ui=0.5,
+    )
+    assert res_sol.approved is True
+    assert captured[-1] == (SOL_MINT, 500_000_000)
+
+    res_usdt = await router.prepare_guarded_swap(
+        policy_gate=gate,
+        dossier=clean_dossier,
+        amount_usd=75.0,
+        input_currency="USDT",
+        input_amount_ui=75.0,
+    )
+    assert res_usdt.approved is True
+    assert captured[-1] == (USDT_MINT, 75_000_000)
+

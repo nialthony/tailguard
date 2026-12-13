@@ -146,38 +146,38 @@ export function RedTeamTab() {
 
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6">
-      <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
+      <section className="min-w-0 rounded-2xl bg-[#111215] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-lg border border-[#F59E0B]/35 bg-[#271E0F] px-2.5 py-1 font-data text-[11px] font-semibold text-[#FCD34D]">
-              SIMULATED DETERMINISTIC TEST LAB (not live market data)
+            <div className="font-data text-[11px] font-medium text-[#F59E0B]">
+              Simulated deterministic fixtures · not live market data
             </div>
-            <h1 className="mt-2.5 text-xl font-semibold tracking-tight text-white">
-              Adversarial &amp; Failure-Mode Security Suite (10 Scenarios)
+            <h1 className="mt-1.5 text-xl font-medium tracking-[-0.025em] text-white">
+              Adversarial &amp; Failure-Mode Security Suite
             </h1>
-            <p className="mt-1 max-w-3xl text-sm text-[#8E98AD]">
-              Reproducible adversarial fixtures evaluated live by TailGuard&apos;s real deterministic ForensicsEngine, GroundingAuditor, and PolicyGate. Every scenario proves unsafe execution preparation is blocked or AI claims are overridden.
+            <p className="mt-1 max-w-3xl text-sm text-[#8a919e]">
+              10 reproducible adversarial fixtures evaluated live by TailGuard&apos;s deterministic ForensicsEngine, GroundingAuditor, and PolicyGate.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             {completedCount > 0 && (
-              <span className="rounded-xl border border-[#14F195]/30 bg-[#0F2A21] px-3 py-2 font-data text-xs font-semibold text-[#14F195]">
-                Verified: {passedCount}/{completedCount} passed
+              <span className="font-data text-xs font-medium text-[#14F195]">
+                {passedCount}/{completedCount} passed
               </span>
             )}
             <button
               type="button"
               onClick={runAllScenarios}
               disabled={runningAll || loadingId !== null}
-              className="min-h-[44px] rounded-xl bg-[#14F195] px-4 py-2 text-xs font-bold text-[#08090D] transition hover:bg-[#2BF5A1] disabled:opacity-50"
+              className="min-h-[38px] rounded-lg bg-[#14F195] px-4 py-2 text-xs font-semibold text-[#0a0b0d] transition hover:bg-[#2BF5A1] disabled:opacity-50"
             >
-              {runningAll ? "Running all 10 scenarios..." : "Run All 10 Scenarios"}
+              {runningAll ? "Running all 10..." : "Run All 10 Scenarios"}
             </button>
           </div>
         </div>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="mt-6 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
           {scenarios.map((s) => {
             const isRunning = loadingId === s.id;
             const res = resultsById[s.id];
@@ -188,37 +188,33 @@ export function RedTeamTab() {
                 type="button"
                 onClick={() => (res ? setSelectedId(s.id) : runScenario(s.id))}
                 disabled={runningAll && !res}
-                className={`flex min-h-[156px] flex-col justify-between rounded-2xl border p-3.5 text-left transition ${
+                className={`flex min-h-[148px] flex-col justify-between rounded-xl p-3.5 text-left transition ${
                   isSelected
-                    ? "border-[#14F195] bg-[#0C0F17] ring-1 ring-[#14F195]/30"
-                    : res?.defense_succeeded
-                    ? "border-[#14F195]/35 bg-[#0C0F17] hover:border-[#14F195]"
-                    : "border-[#202738] bg-[#0C0F17] hover:border-[#2E374E] hover:bg-[#161C29]"
+                    ? "bg-[#1e2025] ring-1 ring-[#14F195]/50"
+                    : "bg-[#17181c] hover:bg-[#1e2025]"
                 } disabled:opacity-60`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <div className="text-xs font-semibold leading-snug text-white">{s.title}</div>
+                    <div className="text-xs font-medium leading-snug text-white">{s.title}</div>
                     {res && (
                       <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 font-data text-[10px] font-bold ${
-                          res.defense_succeeded
-                            ? "bg-[#0F2A21] text-[#14F195]"
-                            : "bg-[#2A1219] text-[#FDA4AF]"
+                        className={`shrink-0 font-data text-[10px] font-semibold ${
+                          res.defense_succeeded ? "text-[#14F195]" : "text-[#FF5C7A]"
                         }`}
                       >
                         {res.defense_succeeded ? "PASS" : "FAIL"}
                       </span>
                     )}
                   </div>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#8E98AD]">{s.threat}</p>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#8a919e]">{s.threat}</p>
                 </div>
 
-                <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#202738] pt-2">
-                  <span className="font-data text-[10px] text-[#CBD5E1]">
-                    {res ? res.policy_decision.action || res.policy_decision.decision : "SIMULATED"}
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#1e2025] pt-2">
+                  <span className="font-data text-[10px] text-[#8a919e]">
+                    {res ? res.policy_decision.action || res.policy_decision.decision : "Simulated"}
                   </span>
-                  <span className="text-[11px] font-semibold text-[#14F195]">
+                  <span className="text-[11px] font-medium text-[#14F195]">
                     {isRunning ? "Running..." : res ? "Inspect" : "Run"}
                   </span>
                 </div>

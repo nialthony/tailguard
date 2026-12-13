@@ -903,6 +903,8 @@ export const tailguardApi = {
   prepareSwap: (payload: {
     token_address: string;
     amount_usd: number;
+    input_currency?: "USDC" | "USDT" | "SOL";
+    input_amount?: number;
     slippage_bps?: number;
     user_public_key?: string;
     side: "buy" | "hedge";
@@ -960,7 +962,11 @@ export const tailguardApi = {
       "/api/v1/rwas/benchmarks?limit=15"
     ),
   assetLogos: () =>
-    apiFetch<{ logos: Record<string, string>; receipt: RawDataReceipt }>("/api/v1/assets/logos"),
+    apiFetch<{
+      logos: Record<string, string>;
+      prices_usd?: Record<string, number>;
+      receipt: RawDataReceipt;
+    }>("/api/v1/assets/logos"),
   walletPnl: (walletAddress: string) =>
     apiFetch<WalletPnLResponse>(`/api/v1/wallet/${encodeURIComponent(walletAddress)}/pnl`),
   getPolicy: () => apiFetch<PolicyThresholds>("/api/v1/policy"),

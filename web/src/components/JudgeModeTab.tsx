@@ -50,10 +50,10 @@ const SCENARIOS: {
 ];
 
 const OUTCOME_BADGE: Record<SimulationOutcome, string> = {
-  ALLOW: "border-[#14F195]/35 bg-[#0F2A21] text-[#14F195]",
-  WARN: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
-  BLOCK: "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]",
-  UNKNOWN: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
+  ALLOW: "bg-[#14F195]/10 text-[#14F195]",
+  WARN: "bg-[#F59E0B]/12 text-[#F59E0B]",
+  BLOCK: "bg-[#FF5C7A]/12 text-[#FF5C7A]",
+  UNKNOWN: "bg-[#F59E0B]/12 text-[#F59E0B]",
 };
 
 export function JudgeModeTab() {
@@ -87,23 +87,18 @@ export function JudgeModeTab() {
 
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6">
-      {/* Header + 1-Click Scenario Selector */}
-      <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
+      {/* Header + 1-Click Scenario Selector (Mirrorlane borderless style) */}
+      <section className="min-w-0 rounded-2xl bg-[#111215] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="inline-flex flex-wrap items-center gap-2">
-              <span className="rounded-lg border border-[#14F195]/30 bg-[#0F2A21] px-2.5 py-0.5 font-data text-[11px] font-semibold text-[#14F195]">
-                60-SECOND JUDGE MODE (AI AGENTS TRACK)
-              </span>
-              <span className="rounded-lg border border-[#202738] bg-[#0C0F17] px-2.5 py-0.5 font-data text-[11px] text-[#CBD5E1]">
-                Real Deterministic Engines · Explicit Live vs Fixture Labels
-              </span>
+            <div className="font-data text-xs font-medium text-[#14F195]">
+              Judge Verification · 3 Reproducible Scenarios
             </div>
-            <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-white sm:text-xl">
-              Verify TailGuard&apos;s Core Promise in Under 60 Seconds
+            <h1 className="mt-1.5 text-lg font-medium tracking-[-0.025em] text-white sm:text-xl">
+              Verify TailGuard in Under 60 Seconds
             </h1>
-            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8E98AD] sm:text-sm">
-              TailGuard gathers evidence, evaluates deterministic policies, verifies AI claims against raw data, and prevents unsafe decisions before they become Solana transactions. Click Scenarios A, B, and C below.
+            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8a919e] sm:text-sm">
+              Evaluated live by deterministic forensics, grounding audit, and PolicyGate with explicit live vs fixture labels.
             </p>
           </div>
         </div>
@@ -114,8 +109,8 @@ export function JudgeModeTab() {
             return (
               <div
                 key={s.id}
-                className={`flex flex-col justify-between rounded-2xl border bg-[#0C0F17] p-4 transition ${
-                  selected ? "border-[#14F195] ring-1 ring-[#14F195]/30" : s.accent
+                className={`flex flex-col justify-between rounded-xl p-4 transition ${
+                  selected ? "bg-[#1e2025] ring-1 ring-[#14F195]/50" : "bg-[#17181c] hover:bg-[#1e2025]"
                 }`}
               >
                 <div>

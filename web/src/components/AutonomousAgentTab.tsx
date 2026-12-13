@@ -13,18 +13,18 @@ import {
 import { signAndSendBase64Tx, solscanTxUrl } from "@/lib/solanaWallet";
 
 const STEP_STYLE: Record<string, string> = {
-  completed: "border-[#14F195]/30 bg-[#0F2A21] text-[#14F195]",
-  blocked: "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]",
-  awaiting_human: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
-  degraded: "border-[#F59E0B]/35 bg-[#271E0F] text-[#FCD34D]",
-  skipped: "border-[#202738] bg-[#0C0F17] text-[#8E98AD]",
+  completed: "bg-[#14F195]/10 text-[#14F195]",
+  blocked: "bg-[#FF5C7A]/12 text-[#FF5C7A]",
+  awaiting_human: "bg-[#F59E0B]/12 text-[#F59E0B]",
+  degraded: "bg-[#F59E0B]/12 text-[#F59E0B]",
+  skipped: "bg-[#17181c] text-[#8a919e]",
 };
 
 const VERDICT_BADGE: Record<Verdict, string> = {
-  ALLOW: "border-[#14F195]/30 bg-[#0F2A21] text-[#14F195]",
-  CAUTION: "border-[#F59E0B]/35 bg-[#271E0F] text-[#FCD34D]",
-  BLOCK: "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]",
-  UNKNOWN: "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]",
+  ALLOW: "bg-[#14F195]/10 text-[#14F195]",
+  CAUTION: "bg-[#F59E0B]/12 text-[#F59E0B]",
+  BLOCK: "bg-[#FF5C7A]/12 text-[#FF5C7A]",
+  UNKNOWN: "bg-[#F59E0B]/12 text-[#F59E0B]",
 };
 
 interface AutonomousAgentTabProps {
@@ -136,22 +136,17 @@ export function AutonomousAgentTab({
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6">
       {/* Agent Launcher */}
-      <section className="min-w-0 rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
+      <section className="min-w-0 rounded-2xl bg-[#111215] p-4 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="inline-flex flex-wrap items-center gap-2">
-              <span className="rounded-lg border border-[#14F195]/30 bg-[#0F2A21] px-2.5 py-0.5 font-data text-[11px] font-semibold text-[#14F195]">
-                10-STAGE CONTROLLED AGENT WORKFLOW
-              </span>
-              <span className="rounded-lg border border-[#F59E0B]/35 bg-[#271E0F] px-2.5 py-0.5 font-data text-[11px] text-[#FCD34D]">
-                Human Approval Mandatory · No Mainnet Auto-Sign
-              </span>
+            <div className="font-data text-xs font-medium text-[#14F195]">
+              10-Stage Controlled Workflow · Human Approval Mandatory
             </div>
-            <h1 className="mt-2.5 text-lg font-semibold tracking-tight text-white sm:text-xl">
+            <h1 className="mt-1.5 text-lg font-medium tracking-[-0.025em] text-white sm:text-xl">
               Autonomous Research Agent &amp; Decision Log
             </h1>
-            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8E98AD] sm:text-sm">
-              Executes the full controlled sequence: Discover, Investigate, Collect Evidence (CoinGecko + Solana RPC), Validate Sources, Analyze, Verify AI Claims, Evaluate PolicyGate, Prepare Quote Preview, Request Human Approval, and Verify Result.
+            <p className="mt-1 max-w-3xl text-xs leading-relaxed text-[#8a919e] sm:text-sm">
+              Executes the full controlled sequence: Discover, Investigate, Collect Evidence, Validate Sources, Analyze, Verify AI Claims, Evaluate PolicyGate, Prepare Quote Preview, Request Human Approval, and Verify Result.
             </p>
           </div>
         </div>

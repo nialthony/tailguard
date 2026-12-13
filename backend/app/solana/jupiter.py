@@ -16,6 +16,13 @@ from app.security import sanitize_error_message
 
 SOL_MINT = "So11111111111111111111111111111111111111112"
 USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+USDT_MINT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+
+SUPPORTED_INPUT_ASSETS: dict[str, tuple[str, int]] = {
+    "USDC": (USDC_MINT, 6),
+    "USDT": (USDT_MINT, 6),
+    "SOL": (SOL_MINT, 9),
+}
 
 
 class JupiterQuote(BaseModel):
@@ -120,6 +127,8 @@ class JupiterRouter:
         output_mint_override: str | None = None,
         slippage_bps: int = 100,
         grounding: GroundingAuditResult | None = None,
+        input_currency: str = "USDC",
+        input_amount_ui: float | None = None,
     ) -> GuardedSwapResult:
         """Evaluates PolicyGate FIRST; only fetches Jupiter route/tx if approved."""
         proposal = TradeProposal(
@@ -139,9 +148,12 @@ class JupiterRouter:
                 message=f"BLOCKED by TailGuard PolicyGate (not executed): {'; '.join(decision.reasons)}",
             )
 
-        # USDC has 6 decimals -> amount_usd * 1_000_000
-        amount_atomic = max(1, round(amount_usd * 1_000_000))
-        input_mint = USDC_MINT
+        norm_currency = input_currency.upper().strip()
+        input_mint, input_decimals = SUPPORTED_INPUT_ASSETS.get(norm_currency, (USDC_MINT, 6))
+        if norm_currency not in SUPPORTED_INPUT_ASSETS:
+            norm_currency = "USDC"
+        sell_amount = input_amount_ui if (input_amount_ui is not None and input_amount_ui > 0) else amount_usd
+        amount_atomic = max(1, round(sell_amount * (10**input_decimals)))
         output_mint = output_mint_override or dossier.token_address
 
         if input_mint == output_mint:
@@ -149,7 +161,7 @@ class JupiterRouter:
                 approved=True,
                 execution_status="quoted_not_executed",
                 policy_decision=decision,
-                message="Policy approved defensive hold in USDC (no swap required; not executed onchain).",
+                message=f"Selling and target asset are both {norm_currency} (no swap required; not executed onchain).",
             )
 
         try:
@@ -193,6 +205,11 @@ class JupiterRouter:
                 )
 
         quote_kind = "Hedge quote" if side.lower() == "hedge" else "Swap quote"
+        sell_label = (
+            f"${amount_usd:,.2f} {norm_currency}"
+            if norm_currency in ("USDC", "USDT")
+            else f"{sell_amount:,.4f} {norm_currency} (~${amount_usd:,.2f})"
+        )
         return GuardedSwapResult(
             approved=True,
             execution_status="ready_to_sign" if tx_b64 else "quoted_not_executed",
@@ -202,7 +219,7 @@ class JupiterRouter:
             message=(
                 f"Policy {decision.action}. {quote_kind} available via Jupiter "
                 f"({', '.join(quote.route_labels) or 'Jupiter'}): "
-                f"${amount_usd:,.2f} USDC -> {quote.out_amount_ui if quote.out_amount_ui is not None else quote.out_amount} "
+                f"{sell_label} -> {quote.out_amount_ui if quote.out_amount_ui is not None else quote.out_amount} "
                 f"(price impact {quote.price_impact_pct}%, slippage limit {slippage_bps / 100:.2f}%). "
                 "Quote only: execution output may differ and no swap or hedge transaction has been executed."
             ),
