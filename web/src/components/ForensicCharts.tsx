@@ -1,6 +1,6 @@
 "use client";
 
-import { fmtUsd, HolderPoint, OHLCVCandle } from "@/lib/api";
+import { fmtUsd, HolderPoint, OHLCVCandle } from"@/lib/api";
 
 interface ForensicChartsProps {
   symbol: string;
@@ -41,11 +41,11 @@ function PriceSparklineCard({
   const valid = candles.filter((c) => c.close > 0 && c.high > 0 && c.low > 0);
   if (valid.length < 2) {
     return (
-      <div className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-4">
+      <div className="rounded-2xl bg-[#17181c] p-4">
         <div className="text-xs font-semibold text-white">
           1-minute price swing ({symbol})
         </div>
-        <p className="mt-3 text-xs text-[#8E98AD]">
+        <p className="mt-3 text-xs text-[#8a919e]">
           Not enough 1-minute OHLCV candles returned yet by CoinGecko for this pool.
         </p>
       </div>
@@ -64,7 +64,7 @@ function PriceSparklineCard({
   const firstClose = valid[0].close;
   const lastClose = valid[valid.length - 1].close;
   const isUp = lastClose >= firstClose;
-  const stroke = isUp ? "#14F195" : "#F43F5E";
+  const stroke = isUp ?"#14F195" :"#F43F5E";
   const netPct = firstClose > 0 ? ((lastClose - firstClose) / firstClose) * 100 : 0;
 
   const xOf = (idx: number) =>
@@ -72,16 +72,16 @@ function PriceSparklineCard({
   const yOf = (price: number) =>
     padY + (1 - (price - minP) / span) * (height - padY * 2);
 
-  const linePoints = valid.map((c, i) => `${xOf(i).toFixed(1)},${yOf(c.close).toFixed(1)}`).join(" ");
+  const linePoints = valid.map((c, i) => `${xOf(i).toFixed(1)},${yOf(c.close).toFixed(1)}`).join("");
 
   return (
-    <div className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-4">
+    <div className="rounded-2xl bg-[#17181c] p-4">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs font-semibold text-white">
           1m price action ({valid.length} candles)
         </span>
-        <span className={`font-data text-xs font-semibold ${isUp ? "text-[#14F195]" : "text-[#FDA4AF]"}`}>
-          {netPct >= 0 ? "+" : ""}
+        <span className={`font-data text-xs font-semibold ${isUp ?"text-[#14F195]" :"text-[#FF5C7A]"}`}>
+          {netPct >= 0 ?"+" :""}
           {netPct.toFixed(2)}%
         </span>
       </div>
@@ -117,7 +117,7 @@ function PriceSparklineCard({
         />
       </svg>
 
-      <div className="mt-1.5 flex items-center justify-between font-data text-[11px] text-[#8E98AD]">
+      <div className="mt-1.5 flex items-center justify-between font-data text-[11px] text-[#8a919e]">
         <span>Low {fmtUsd(minP)}</span>
         <span>Swing {volatilityPct.toFixed(1)}%</span>
         <span>High {fmtUsd(maxP)}</span>
@@ -138,11 +138,11 @@ function HoldersSparklineCard({
   const valid = points.filter((p) => p.count > 0);
   if (valid.length < 2) {
     return (
-      <div className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-4">
+      <div className="rounded-2xl bg-[#17181c] p-4">
         <div className="text-xs font-semibold text-white">
           Unique holders trend ({symbol}, 7d)
         </div>
-        <p className="mt-3 text-xs text-[#8E98AD]">
+        <p className="mt-3 text-xs text-[#8a919e]">
           7-day holder history is not available yet from CoinGecko for newly launched tokens.
         </p>
       </div>
@@ -162,7 +162,7 @@ function HoldersSparklineCard({
   const first = valid[0].count;
   const last = valid[valid.length - 1].count;
   const isGrowing = last >= first;
-  const stroke = isGrowing ? "#14F195" : "#F43F5E";
+  const stroke = isGrowing ?"#14F195" :"#F43F5E";
   const delta =
     holdersDeltaPct !== undefined && holdersDeltaPct !== null
       ? holdersDeltaPct
@@ -177,20 +177,20 @@ function HoldersSparklineCard({
 
   const linePoints = valid
     .map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.count).toFixed(1)}`)
-    .join(" ");
+    .join("");
 
   return (
-    <div className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-4">
+    <div className="rounded-2xl bg-[#17181c] p-4">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs font-semibold text-white">
           Holders growth ({valid.length}d, CoinGecko Analyst)
         </span>
         <span
           className={`font-data text-xs font-semibold ${
-            isGrowing ? "text-[#14F195]" : "text-[#FDA4AF]"
+            isGrowing ?"text-[#14F195]" :"text-[#FF5C7A]"
           }`}
         >
-          {delta >= 0 ? "+" : ""}
+          {delta >= 0 ?"+" :""}
           {delta.toFixed(1)}%
         </span>
       </div>
@@ -211,7 +211,7 @@ function HoldersSparklineCard({
         />
       </svg>
 
-      <div className="mt-1.5 flex items-center justify-between font-data text-[11px] text-[#8E98AD]">
+      <div className="mt-1.5 flex items-center justify-between font-data text-[11px] text-[#8a919e]">
         <span>Start {first.toLocaleString()}</span>
         <span>Latest {last.toLocaleString()}</span>
       </div>

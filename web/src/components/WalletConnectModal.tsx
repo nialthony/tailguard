@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import gsap from "gsap";
-import { CloseIcon, ExternalLinkIcon } from "@/components/Icons";
+import { useEffect, useRef, useState } from"react";
+import gsap from"gsap";
+import { CloseIcon, ExternalLinkIcon } from"@/components/Icons";
 import {
   connectInjectedWallet,
   connectViaMobileWalletAdapter,
@@ -11,7 +11,7 @@ import {
   phantomBrowseUrl,
   solflareBrowseUrl,
   WalletTransport,
-} from "@/lib/solanaWallet";
+} from"@/lib/solanaWallet";
 
 interface WalletConnectModalProps {
   open: boolean;
@@ -36,19 +36,19 @@ export function WalletConnectModal({
     if (!open) return;
     setError(null);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key ==="Escape") onClose();
     };
     window.addEventListener("keydown", onKeyDown);
 
     const prefersReduced =
-      typeof window !== "undefined" &&
+      typeof window !=="undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!prefersReduced && dialogRef.current) {
       const ctx = gsap.context(() => {
         gsap.fromTo(
           dialogRef.current,
           { opacity: 0, y: 10, scale: 0.97 },
-          { opacity: 1, y: 0, scale: 1, duration: 0.22, ease: "power3.out" }
+          { opacity: 1, y: 0, scale: 1, duration: 0.22, ease:"power3.out" }
         );
       });
       return () => {
@@ -73,7 +73,7 @@ export function WalletConnectModal({
       onConnected(res);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not connect browser wallet.");
+      setError(err instanceof Error ? err.message :"Could not connect browser wallet.");
     } finally {
       setBusy(null);
     }
@@ -90,7 +90,7 @@ export function WalletConnectModal({
       setError(
         err instanceof Error
           ? err.message
-          : "Mobile Wallet Adapter connection cancelled or no compatible Android Solana wallet found."
+          :"Mobile Wallet Adapter connection cancelled or no compatible Android Solana wallet found."
       );
     } finally {
       setBusy(null);
@@ -109,14 +109,14 @@ export function WalletConnectModal({
     >
       <div
         ref={dialogRef}
-        className="w-full max-w-md rounded-3xl border border-[#202738] bg-[#121620] p-5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.9)]"
+        className="w-full max-w-md rounded-2xl bg-[#111215] p-5 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.9)]"
       >
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 id="wallet-connect-title" className="text-base font-semibold text-white">
               Connect Solana Devnet wallet
             </h2>
-            <p className="mt-0.5 text-xs text-[#8E98AD]">
+            <p className="mt-0.5 text-xs text-[#8a919e]">
               Sign real Anchor PolicyGuard PDAs and x402 payments on Solana Devnet.
             </p>
           </div>
@@ -124,7 +124,7 @@ export function WalletConnectModal({
             type="button"
             onClick={onClose}
             aria-label="Close connect wallet dialog"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-[#8E98AD] hover:bg-[#191F2E] hover:text-white"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-[#8a919e] hover:bg-[#282b31] hover:text-white"
           >
             <CloseIcon className="h-4 w-4" />
           </button>
@@ -136,10 +136,10 @@ export function WalletConnectModal({
               type="button"
               onClick={handleInjected}
               disabled={busy !== null}
-              className="flex min-h-[52px] w-full items-center justify-between rounded-2xl bg-[#14F195] px-4 py-3 text-left text-sm font-semibold text-[#08090D] transition hover:bg-[#2BF5A1] disabled:opacity-50"
+              className="flex min-h-[52px] w-full items-center justify-between rounded-2xl bg-[#14F195] px-4 py-3 text-left text-sm font-semibold text-[#0a0b0d] transition hover:bg-[#2BF5A1] disabled:opacity-50"
             >
               <span>
-                {busy === "injected" ? `Connecting ${detected.name}...` : `Connect ${detected.name}`}
+                {busy ==="injected" ? `Connecting ${detected.name}...`: `Connect ${detected.name}`}
               </span>
               <span className="font-data text-xs">Detected</span>
             </button>
@@ -150,19 +150,19 @@ export function WalletConnectModal({
             type="button"
             onClick={handleMwa}
             disabled={busy !== null}
-            className={`flex min-h-[52px] w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition disabled:opacity-50 ${
+            className={`flex min-h-[52px] w-full items-center justify-between rounded-2xl px-4 py-3 text-left transition disabled:opacity-50 ${
               mobile && !detected
-                ? "border-[#14F195] bg-[#14F195] text-[#08090D] hover:bg-[#2BF5A1]"
-                : "border-[#202738] bg-[#0C0F17] text-white hover:border-[#2E374E] hover:bg-[#191F2E]"
+                ?" bg-[#14F195] text-[#0a0b0d] hover:bg-[#2BF5A1]"
+                :" bg-[#17181c] text-white hover:bg-[#282b31]"
             }`}
           >
             <div>
               <div className="text-sm font-semibold">
-                {busy === "mwa" ? "Opening mobile wallet..." : "Mobile Wallet Adapter (MWA)"}
+                {busy ==="mwa" ?"Opening mobile wallet..." :"Mobile Wallet Adapter (MWA)"}
               </div>
               <div
                 className={`text-xs ${
-                  mobile && !detected ? "text-[#08090D]/80" : "text-[#8E98AD]"
+                  mobile && !detected ?"text-[#0a0b0d]/80" :"text-[#8a919e]"
                 }`}
               >
                 Android Phantom, Solflare, Backpack, Seeker
@@ -172,26 +172,26 @@ export function WalletConnectModal({
           </button>
 
           {/* Mobile Deep-Link Fallbacks (iOS Safari & Android in-app dApp browser) */}
-          <div className="border-t border-[#202738] pt-3">
-            <div className="mb-2 text-xs text-[#8E98AD]">
+          <div className="border-t border-[#1e2025] pt-3">
+            <div className="mb-2 text-xs text-[#8a919e]">
               On iOS Safari or mobile browser without MWA, open TailGuard inside your wallet app:
             </div>
             <div className="grid grid-cols-2 gap-2">
               <a
                 href={phantomBrowseUrl()}
                 rel="noreferrer"
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-2 text-xs font-semibold text-white transition hover:border-[#2E374E] hover:bg-[#191F2E]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#17181c] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#282b31]"
               >
                 <span>Open in Phantom</span>
-                <ExternalLinkIcon className="h-3 w-3 text-[#8E98AD]" />
+                <ExternalLinkIcon className="h-3 w-3 text-[#8a919e]" />
               </a>
               <a
                 href={solflareBrowseUrl()}
                 rel="noreferrer"
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-2 text-xs font-semibold text-white transition hover:border-[#2E374E] hover:bg-[#191F2E]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#17181c] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#282b31]"
               >
                 <span>Open in Solflare</span>
-                <ExternalLinkIcon className="h-3 w-3 text-[#8E98AD]" />
+                <ExternalLinkIcon className="h-3 w-3 text-[#8a919e]" />
               </a>
             </div>
           </div>
@@ -200,7 +200,7 @@ export function WalletConnectModal({
         {error && (
           <div
             role="alert"
-            className="mt-3 rounded-xl border border-[#F43F5E]/40 bg-[#2A1219] p-3 text-xs text-[#FDA4AF]"
+            className="mt-3 rounded-xl /40 bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]"
           >
             {error}
           </div>

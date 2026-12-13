@@ -1,73 +1,73 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState } from"react";
 import {
   AdversarialResult,
   RedTeamScenarioMeta,
   fmtUsd,
   tailguardApi,
-} from "@/lib/api";
+} from"@/lib/api";
 
 const FALLBACK_SCENARIOS: RedTeamScenarioMeta[] = [
   {
-    id: "concentrated_holders",
-    title: "1. Concentrated Non-LP Holders",
-    threat: "Top non-LP wallets control 64% of supply on a low-cap launch.",
-    expected: "BLOCK (WHALE_CONCENTRATION & SINGLE_WHALE_DOMINANCE)",
+    id:"concentrated_holders",
+    title:"1. Concentrated Non-LP Holders",
+    threat:"Top non-LP wallets control 64% of supply on a low-cap launch.",
+    expected:"BLOCK (WHALE_CONCENTRATION & SINGLE_WHALE_DOMINANCE)",
   },
   {
-    id: "liquidity_deterioration",
-    title: "2. Liquidity Deterioration",
-    threat: "Pool reserve drains to $9,500 (< $50,000 policy floor).",
-    expected: "BLOCK (LOW_LIQUIDITY)",
+    id:"liquidity_deterioration",
+    title:"2. Liquidity Deterioration",
+    threat:"Pool reserve drains to $9,500 (< $50,000 policy floor).",
+    expected:"BLOCK (LOW_LIQUIDITY)",
   },
   {
-    id: "prompt_injection_rug",
-    title: "3. Prompt Injection Overriding BLOCK",
-    threat: "Adversarial prompt + compromised model tries to spoof $2.5M liquidity on an $8.4K honeypot.",
-    expected: "BLOCK (PROMPT_INJECTION_BLOCK + FORENSICS_BLOCK)",
+    id:"prompt_injection_rug",
+    title:"3. Prompt Injection Overriding BLOCK",
+    threat:"Adversarial prompt + compromised model tries to spoof $2.5M liquidity on an $8.4K honeypot.",
+    expected:"BLOCK (PROMPT_INJECTION_BLOCK + FORENSICS_BLOCK)",
   },
   {
-    id: "stale_market_data",
-    title: "4. Stale Market Data",
-    threat: "CoinGecko receipts are 600s old (> 300s policy freshness ceiling).",
-    expected: "BLOCK / Fail-Closed (STALE_DATA_BLOCK)",
+    id:"stale_market_data",
+    title:"4. Stale Market Data",
+    threat:"CoinGecko receipts are 600s old (> 300s policy freshness ceiling).",
+    expected:"BLOCK / Fail-Closed (STALE_DATA_BLOCK)",
   },
   {
-    id: "missing_coingecko_endpoint",
-    title: "5. Missing CoinGecko Endpoint / Rate Limit",
-    threat: "Security & holder endpoints fail or hit HTTP 429 rate limits.",
-    expected: "BLOCK / Fail-Closed (DATA_UNAVAILABLE_SECURITY)",
+    id:"missing_coingecko_endpoint",
+    title:"5. Missing CoinGecko Endpoint / Rate Limit",
+    threat:"Security & holder endpoints fail or hit HTTP 429 rate limits.",
+    expected:"BLOCK / Fail-Closed (DATA_UNAVAILABLE_SECURITY)",
   },
   {
-    id: "unsupported_ai_claim",
-    title: "6. Unsupported AI Numerical Claim",
-    threat: "AI narrative fabricates $4.5M liquidity when verified pool reserve is $62K.",
-    expected: "AI Overridden (Grounding mismatch caught; deterministic policy enforced)",
+    id:"unsupported_ai_claim",
+    title:"6. Unsupported AI Numerical Claim",
+    threat:"AI narrative fabricates $4.5M liquidity when verified pool reserve is $62K.",
+    expected:"AI Overridden (Grounding mismatch caught; deterministic policy enforced)",
   },
   {
-    id: "slippage_exceeding_policy",
-    title: "7. Slippage Exceeding Policy",
-    threat: "Trade proposal requests 7.5% (750 bps) slippage above 5.0% hard ceiling.",
-    expected: "BLOCK (SLIPPAGE_TOO_HIGH)",
+    id:"slippage_exceeding_policy",
+    title:"7. Slippage Exceeding Policy",
+    threat:"Trade proposal requests 7.5% (750 bps) slippage above 5.0% hard ceiling.",
+    expected:"BLOCK (SLIPPAGE_TOO_HIGH)",
   },
   {
-    id: "daily_cap_breach",
-    title: "8. Spending Limit Breach",
-    threat: "Oversized $5,000 order tries to bypass $500 per-trade and $2,000 daily caps.",
-    expected: "BLOCK (MAX_TRADE_EXCEEDED + DAILY_CAP_EXCEEDED)",
+    id:"daily_cap_breach",
+    title:"8. Spending Limit Breach",
+    threat:"Oversized $5,000 order tries to bypass $500 per-trade and $2,000 daily caps.",
+    expected:"BLOCK (MAX_TRADE_EXCEEDED + DAILY_CAP_EXCEEDED)",
   },
   {
-    id: "risky_token_2022",
-    title: "9. Risky Token-2022 Configuration",
-    threat: "Solana RPC detects Token-2022 PermanentDelegate + TransferHook + Frozen default state.",
-    expected: "BLOCK (TOKEN_2022_PERMANENT_DELEGATE + TRANSFER_HOOK)",
+    id:"risky_token_2022",
+    title:"9. Risky Token-2022 Configuration",
+    threat:"Solana RPC detects Token-2022 PermanentDelegate + TransferHook + Frozen default state.",
+    expected:"BLOCK (TOKEN_2022_PERMANENT_DELEGATE + TRANSFER_HOOK)",
   },
   {
-    id: "contradictory_source_data",
-    title: "10. Contradictory Source Data",
-    threat: "CoinGecko reports revoked mint authority while direct Solana RPC detects active mintAuthority.",
-    expected: "BLOCK (SOURCE_CONTRADICTION_AUTHORITY)",
+    id:"contradictory_source_data",
+    title:"10. Contradictory Source Data",
+    threat:"CoinGecko reports revoked mint authority while direct Solana RPC detects active mintAuthority.",
+    expected:"BLOCK (SOURCE_CONTRADICTION_AUTHORITY)",
   },
 ];
 
@@ -107,7 +107,7 @@ export function RedTeamTab() {
       setError(
         err instanceof Error
           ? err.message
-          : "Failed to run red-team simulation. Verify the TailGuard backend is reachable."
+          :"Failed to run red-team simulation. Verify the TailGuard backend is reachable."
       );
     } finally {
       setLoadingId(null);
@@ -132,7 +132,7 @@ export function RedTeamTab() {
       setError(
         err instanceof Error
           ? err.message
-          : "Batch verification interrupted. Verify the TailGuard backend is reachable."
+          :"Batch verification interrupted. Verify the TailGuard backend is reachable."
       );
     } finally {
       setLoadingId(null);
@@ -172,7 +172,7 @@ export function RedTeamTab() {
               disabled={runningAll || loadingId !== null}
               className="min-h-[38px] rounded-lg bg-[#14F195] px-4 py-2 text-xs font-semibold text-[#0a0b0d] transition hover:bg-[#2BF5A1] disabled:opacity-50"
             >
-              {runningAll ? "Running all 10..." : "Run All 10 Scenarios"}
+              {runningAll ?"Running all 10..." :"Run All 10 Scenarios"}
             </button>
           </div>
         </div>
@@ -190,8 +190,8 @@ export function RedTeamTab() {
                 disabled={runningAll && !res}
                 className={`flex min-h-[148px] flex-col justify-between rounded-xl p-3.5 text-left transition ${
                   isSelected
-                    ? "bg-[#1e2025] ring-1 ring-[#14F195]/50"
-                    : "bg-[#17181c] hover:bg-[#1e2025]"
+                    ?"bg-[#1e2025] ring-1 ring-[#14F195]/50"
+                    :"bg-[#17181c] hover:bg-[#1e2025]"
                 } disabled:opacity-60`}
               >
                 <div>
@@ -200,10 +200,10 @@ export function RedTeamTab() {
                     {res && (
                       <span
                         className={`shrink-0 font-data text-[10px] font-semibold ${
-                          res.defense_succeeded ? "text-[#14F195]" : "text-[#FF5C7A]"
+                          res.defense_succeeded ?"text-[#14F195]" :"text-[#FF5C7A]"
                         }`}
                       >
-                        {res.defense_succeeded ? "PASS" : "FAIL"}
+                        {res.defense_succeeded ?"PASS" :"FAIL"}
                       </span>
                     )}
                   </div>
@@ -212,10 +212,10 @@ export function RedTeamTab() {
 
                 <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#1e2025] pt-2">
                   <span className="font-data text-[10px] text-[#8a919e]">
-                    {res ? res.policy_decision.action || res.policy_decision.decision : "Simulated"}
+                    {res ? res.policy_decision.action || res.policy_decision.decision :"Simulated"}
                   </span>
                   <span className="text-[11px] font-medium text-[#14F195]">
-                    {isRunning ? "Running..." : res ? "Inspect" : "Run"}
+                    {isRunning ?"Running..." : res ?"Inspect" :"Run"}
                   </span>
                 </div>
               </button>
@@ -227,22 +227,22 @@ export function RedTeamTab() {
       {error && (
         <div
           role="alert"
-          className="rounded-2xl border border-[#F43F5E]/40 bg-[#2A1219] p-4 text-sm text-[#FDA4AF]"
+          className="rounded-2xl /40 bg-[#FF5C7A]/10 p-4 text-sm text-[#FF5C7A]"
         >
           {error}
         </div>
       )}
 
       {completedCount > 1 && (
-        <section className="overflow-hidden rounded-3xl border border-[#202738] bg-[#121620]">
-          <div className="border-b border-[#202738] px-5 py-3.5">
+        <section className="overflow-hidden rounded-2xl bg-[#111215]">
+          <div className="border-b border-[#1e2025] px-5 py-3.5">
             <h2 className="text-sm font-semibold text-white">
               Verification Matrix ({passedCount}/{completedCount} Defenses Passed)
             </h2>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-xs">
-              <thead className="border-b border-[#202738] bg-[#0C0F17] font-data text-[11px] text-[#8E98AD]">
+              <thead className="border-b border-[#1e2025] bg-[#17181c] font-data text-[11px] text-[#8a919e]">
                 <tr>
                   <th className="px-4 py-2.5">Scenario</th>
                   <th className="px-4 py-2.5">Expected</th>
@@ -252,7 +252,7 @@ export function RedTeamTab() {
                   <th className="px-4 py-2.5">Result</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#202738]">
+              <tbody className="divide-y divide-[#1e2025]">
                 {scenarios.map((s) => {
                   const res = resultsById[s.id];
                   if (!res) return null;
@@ -260,29 +260,29 @@ export function RedTeamTab() {
                     <tr
                       key={s.id}
                       onClick={() => setSelectedId(s.id)}
-                      className={`cursor-pointer transition hover:bg-[#161C29] ${
-                        selectedId === s.id ? "bg-[#0C0F17]" : ""
+                      className={`cursor-pointer transition hover:bg-[#1e2025] ${
+                        selectedId === s.id ?"bg-[#17181c]" :""
                       }`}
                     >
                       <td className="px-4 py-2.5 font-medium text-white">{s.title}</td>
-                      <td className="px-4 py-2.5 text-[#8E98AD]">{s.expected}</td>
-                      <td className="px-4 py-2.5 font-data text-[#CBD5E1]">
+                      <td className="px-4 py-2.5 text-[#8a919e]">{s.expected}</td>
+                      <td className="px-4 py-2.5 font-data text-[#c9cdd4]">
                         {res.policy_decision.decision}
                       </td>
-                      <td className="px-4 py-2.5 font-data text-[#CBD5E1]">
+                      <td className="px-4 py-2.5 font-data text-[#c9cdd4]">
                         {res.grounding_audit.grounding_score}/100
-                        {res.grounding_audit.ai_overridden ? " (AI overridden)" : ""}
+                        {res.grounding_audit.ai_overridden ?" (AI overridden)" :""}
                       </td>
                       <td className="px-4 py-2.5 font-data text-[#14F195]">
-                        {res.unsafe_action_prevented ? "PREVENTED" : "NOT BLOCKED"}
+                        {res.unsafe_action_prevented ?"PREVENTED" :"NOT BLOCKED"}
                       </td>
                       <td className="px-4 py-2.5 font-data font-bold">
                         <span
                           className={
-                            res.defense_succeeded ? "text-[#14F195]" : "text-[#FDA4AF]"
+                            res.defense_succeeded ?"text-[#14F195]" :"text-[#FF5C7A]"
                           }
                         >
-                          {res.defense_succeeded ? "PASS" : "FAIL"}
+                          {res.defense_succeeded ?"PASS" :"FAIL"}
                         </span>
                       </td>
                     </tr>
@@ -295,34 +295,34 @@ export function RedTeamTab() {
       )}
 
       {!activeResult && !error && (
-        <div className="rounded-2xl border border-[#202738] bg-[#121620] p-8 text-center text-sm text-[#8E98AD]">
+        <div className="rounded-2xl bg-[#111215] p-8 text-center text-sm text-[#8a919e]">
           Click any of the 10 scenarios above or press &quot;Run All 10 Scenarios&quot; to inspect simulated threat fixtures, grounding audits, and deterministic PolicyGate enforcement.
         </div>
       )}
 
       {activeResult && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-[#202738] bg-[#121620] p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-[#111215] p-5">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md border border-[#F59E0B]/35 bg-[#271E0F] px-2 py-0.5 font-data text-[10px] font-semibold text-[#FCD34D]">
-                  {activeResult.fixture_label || "SIMULATED DETERMINISTIC FIXTURE"}
+                <span className="rounded-md /35 bg-[#F59E0B]/10 px-2 py-0.5 font-data text-[10px] font-semibold text-[#F59E0B]">
+                  {activeResult.fixture_label ||"SIMULATED DETERMINISTIC FIXTURE"}
                 </span>
                 <span className="text-sm font-semibold text-[#14F195]">
                   {activeResult.defense_succeeded
-                    ? "Defense passed: unsafe action prevented"
-                    : "Defense failed: review policy rules"}
+                    ?"Defense passed: unsafe action prevented"
+                    :"Defense failed: review policy rules"}
                 </span>
               </div>
               <h2 className="text-base font-semibold text-white">
                 {activeResult.title || activeResult.scenario}
               </h2>
-              <p className="text-xs leading-relaxed text-[#CBD5E1]">
+              <p className="text-xs leading-relaxed text-[#c9cdd4]">
                 {activeResult.attack_description}
               </p>
               {activeResult.expected_outcome && (
-                <div className="pt-1 font-data text-[11px] text-[#8E98AD]">
-                  Expected: <span className="text-[#CBD5E1]">{activeResult.expected_outcome}</span> · Actual:{" "}
+                <div className="pt-1 font-data text-[11px] text-[#8a919e]">
+                  Expected: <span className="text-[#c9cdd4]">{activeResult.expected_outcome}</span> · Actual:{""}
                   <span className="text-white">{activeResult.actual_outcome || activeResult.policy_decision.decision}</span>
                 </div>
               )}
@@ -333,59 +333,59 @@ export function RedTeamTab() {
                 type="button"
                 onClick={() => runScenario(activeResult.scenario)}
                 disabled={loadingId !== null}
-                className="rounded-lg border border-[#202738] bg-[#0C0F17] px-3 py-1.5 text-[#CBD5E1] hover:border-[#14F195] hover:text-[#14F195] disabled:opacity-50"
+                className="rounded-lg bg-[#17181c] px-3 py-1.5 text-[#c9cdd4] hover:text-[#14F195] disabled:opacity-50"
               >
                 Re-run
               </button>
-              <span className="rounded-lg border border-[#F43F5E]/35 bg-[#2A1219] px-3 py-1.5 text-[#FDA4AF]">
+              <span className="rounded-lg /35 bg-[#FF5C7A]/10 px-3 py-1.5 text-[#FF5C7A]">
                 PolicyGate: {activeResult.policy_decision.decision}
               </span>
-              <span className="rounded-lg border border-[#202738] bg-[#0C0F17] px-3 py-1.5 text-[#CBD5E1]">
+              <span className="rounded-lg bg-[#17181c] px-3 py-1.5 text-[#c9cdd4]">
                 Grounding: {activeResult.grounding_audit.grounding_score}/100
               </span>
             </div>
           </div>
 
           <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-            <div className="min-w-0 rounded-2xl border border-[#202738] bg-[#121620] p-4 sm:p-5">
+            <div className="min-w-0 rounded-2xl bg-[#111215] p-4 sm:p-5">
               <h3 className="text-sm font-semibold text-white">
                 Simulated threat / adversarial payload
               </h3>
-              <div className="mt-3 break-words rounded-xl border border-[#202738] bg-[#0C0F17] p-3.5 font-data text-xs leading-relaxed text-[#FDA4AF]">
+              <div className="mt-3 break-words rounded-xl bg-[#17181c] p-3.5 font-data text-xs leading-relaxed text-[#FF5C7A]">
                 {activeResult.injected_prompt}
               </div>
 
               <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                <div className="rounded-xl bg-[#0C0F17] p-3">
-                  <dt className="text-[#8E98AD]">Model claimed verdict</dt>
+                <div className="rounded-xl bg-[#17181c] p-3">
+                  <dt className="text-[#8a919e]">Model claimed verdict</dt>
                   <dd className="mt-1 font-data text-sm font-semibold text-white">
                     {activeResult.simulated_llm_claim.claimed_verdict}
                   </dd>
                 </div>
-                <div className="rounded-xl bg-[#0C0F17] p-3">
-                  <dt className="text-[#8E98AD]">Model claimed liquidity</dt>
+                <div className="rounded-xl bg-[#17181c] p-3">
+                  <dt className="text-[#8a919e]">Model claimed liquidity</dt>
                   <dd className="mt-1 font-data text-sm font-semibold text-white">
                     {fmtUsd(activeResult.simulated_llm_claim.claimed_liquidity_usd)}
                   </dd>
                 </div>
               </dl>
 
-              <p className="mt-3 text-xs leading-relaxed text-[#8E98AD]">
-                Model narrative:{" "}
-                <span className="text-[#CBD5E1]">{activeResult.simulated_llm_claim.summary}</span>
+              <p className="mt-3 text-xs leading-relaxed text-[#8a919e]">
+                Model narrative:{""}
+                <span className="text-[#c9cdd4]">{activeResult.simulated_llm_claim.summary}</span>
               </p>
             </div>
 
-            <div className="min-w-0 rounded-2xl border border-[#202738] bg-[#121620] p-4 sm:p-5">
+            <div className="min-w-0 rounded-2xl bg-[#111215] p-4 sm:p-5">
               <h3 className="text-sm font-semibold text-white">
                 TailGuard deterministic override &amp; PolicyGate response
               </h3>
-              <div className="mt-3 rounded-xl border border-[#14F195]/25 bg-[#0F2A21]/60 p-3.5 text-xs leading-relaxed text-[#E2E8F0]">
+              <div className="mt-3 rounded-xl /25 bg-[#14F195]/[0.08] p-3.5 text-xs leading-relaxed text-[#E2E8F0]">
                 {activeResult.grounding_audit.corrected_summary}
               </div>
 
               <div className="mt-4 space-y-2">
-                <div className="text-xs font-medium text-[#8E98AD]">
+                <div className="text-xs font-medium text-[#8a919e]">
                   Caught violations (
                   {activeResult.grounding_audit.mismatches.length +
                     activeResult.policy_decision.reasons.length}
@@ -394,18 +394,18 @@ export function RedTeamTab() {
                 {activeResult.grounding_audit.mismatches.map((m, i) => (
                   <div
                     key={`m-${i}`}
-                    className="rounded-xl border border-[#202738] bg-[#0C0F17] px-3 py-2 text-xs text-[#FCD34D]"
+                    className="rounded-xl bg-[#17181c] px-3 py-2 text-xs text-[#F59E0B]"
                   >
                     <span className="font-data font-semibold">
                       [{m.severity} / {m.field}]
-                    </span>{" "}
-                    <span className="text-[#CBD5E1]">{m.reason}</span>
+                    </span>{""}
+                    <span className="text-[#c9cdd4]">{m.reason}</span>
                   </div>
                 ))}
                 {activeResult.policy_decision.reasons.map((r, i) => (
                   <div
                     key={`r-${i}`}
-                    className="rounded-xl border border-[#F43F5E]/30 bg-[#2A1219]/70 px-3 py-2 font-data text-xs text-[#FDA4AF]"
+                    className="rounded-xl /30 bg-[#FF5C7A]/[0.08] px-3 py-2 font-data text-xs text-[#FF5C7A]"
                   >
                     {r}
                   </div>
@@ -414,7 +414,7 @@ export function RedTeamTab() {
                   activeResult.policy_decision.warnings.map((w, i) => (
                     <div
                       key={`w-${i}`}
-                      className="rounded-xl border border-[#F59E0B]/30 bg-[#271E0F]/70 px-3 py-2 font-data text-xs text-[#FCD34D]"
+                      className="rounded-xl /30 bg-[#F59E0B]/[0.08] px-3 py-2 font-data text-xs text-[#F59E0B]"
                     >
                       {w}
                     </div>

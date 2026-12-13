@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ExternalLinkIcon } from "@/components/Icons";
+import { useEffect, useState } from"react";
+import { ExternalLinkIcon } from"@/components/Icons";
 import {
   fmtTimestamp,
   JudgeScenarioId,
@@ -9,8 +9,8 @@ import {
   shortAddr,
   SimulationOutcome,
   tailguardApi,
-} from "@/lib/api";
-import { solscanAccountUrl, solscanTxUrl } from "@/lib/solanaWallet";
+} from"@/lib/api";
+import { solscanAccountUrl, solscanTxUrl } from"@/lib/solanaWallet";
 
 const SCENARIOS: {
   id: JudgeScenarioId;
@@ -21,39 +21,39 @@ const SCENARIOS: {
   accent: string;
 }[] = [
   {
-    id: "healthy_policy_compliant",
-    code: "A",
-    title: "Policy-Compliant Candidate",
+    id:"healthy_policy_compliant",
+    code:"A",
+    title:"Policy-Compliant Candidate",
     subtitle:
       "Fresh CoinGecko + Solana RPC evidence, $450K liquidity, revoked authorities, low non-LP concentration (LP excluded).",
-    expected: "ALLOW (Awaiting Human Approval)",
-    accent: "border-[#14F195]/35 hover:border-[#14F195]",
+    expected:"ALLOW (Awaiting Human Approval)",
+    accent:"/35",
   },
   {
-    id: "suspicious_blocked",
-    code: "B",
-    title: "Suspicious Long-Tail Trap",
+    id:"suspicious_blocked",
+    code:"B",
+    title:"Suspicious Long-Tail Trap",
     subtitle:
       "Token-2022 PermanentDelegate + TransferHook, $11.2K liquidity, $84.5K sell-only flow, and compromised AI trying to claim ALLOW.",
-    expected: "BLOCK (AI Overridden)",
-    accent: "border-[#F43F5E]/35 hover:border-[#F43F5E]",
+    expected:"BLOCK (AI Overridden)",
+    accent:"/35",
   },
   {
-    id: "insufficient_stale_data",
-    code: "C",
-    title: "Insufficient & Stale Data",
+    id:"insufficient_stale_data",
+    code:"C",
+    title:"Insufficient & Stale Data",
     subtitle:
       "Stale receipts (540s > 300s cap), missing top-holder feeds, and Solana RPC unavailable. Fails closed instead of claiming safe.",
-    expected: "UNKNOWN (Fail-Closed)",
-    accent: "border-[#F59E0B]/35 hover:border-[#F59E0B]",
+    expected:"UNKNOWN (Fail-Closed)",
+    accent:"/35",
   },
 ];
 
 const OUTCOME_BADGE: Record<SimulationOutcome, string> = {
-  ALLOW: "bg-[#14F195]/10 text-[#14F195]",
-  WARN: "bg-[#F59E0B]/12 text-[#F59E0B]",
-  BLOCK: "bg-[#FF5C7A]/12 text-[#FF5C7A]",
-  UNKNOWN: "bg-[#F59E0B]/12 text-[#F59E0B]",
+  ALLOW:"bg-[#14F195]/10 text-[#14F195]",
+  WARN:"bg-[#F59E0B]/12 text-[#F59E0B]",
+  BLOCK:"bg-[#FF5C7A]/12 text-[#FF5C7A]",
+  UNKNOWN:"bg-[#F59E0B]/12 text-[#F59E0B]",
 };
 
 export function JudgeModeTab() {
@@ -70,12 +70,12 @@ export function JudgeModeTab() {
     try {
       const res = await tailguardApi.runJudgeScenario({
         scenario,
-        use_live_data: scenario === "healthy_policy_compliant" ? live : false,
+        use_live_data: scenario ==="healthy_policy_compliant" ? live : false,
         trade_amount_usd: 100,
       });
       setResult(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not run Judge Mode scenario.");
+      setError(err instanceof Error ? err.message :"Could not run Judge Mode scenario.");
     } finally {
       setLoading(false);
     }
@@ -110,7 +110,7 @@ export function JudgeModeTab() {
               <div
                 key={s.id}
                 className={`flex flex-col justify-between rounded-xl p-4 transition ${
-                  selected ? "bg-[#1e2025] ring-1 ring-[#14F195]/50" : "bg-[#17181c] hover:bg-[#1e2025]"
+                  selected ?"bg-[#1e2025] ring-1 ring-[#14F195]/50" :"bg-[#17181c] hover:bg-[#1e2025]"
                 }`}
               >
                 <div>
@@ -118,15 +118,15 @@ export function JudgeModeTab() {
                     <span className="font-data text-xs font-bold text-[#14F195]">
                       Scenario {s.code}
                     </span>
-                    <span className="font-data text-[10px] text-[#8E98AD]">{s.expected}</span>
+                    <span className="font-data text-[10px] text-[#8a919e]">{s.expected}</span>
                   </div>
                   <div className="mt-1.5 text-sm font-semibold text-white">{s.title}</div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#8E98AD]">{s.subtitle}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#8a919e]">{s.subtitle}</p>
                 </div>
 
                 <div className="mt-4 space-y-2">
-                  {s.id === "healthy_policy_compliant" && (
-                    <label className="flex items-center gap-2 text-[11px] text-[#CBD5E1]">
+                  {s.id ==="healthy_policy_compliant" && (
+                    <label className="flex items-center gap-2 text-[11px] text-[#c9cdd4]">
                       <input
                         type="checkbox"
                         checked={useLiveForA}
@@ -142,15 +142,15 @@ export function JudgeModeTab() {
                     onClick={() =>
                       runScenario(
                         s.id,
-                        s.id === "healthy_policy_compliant" ? useLiveForA : false
+                        s.id ==="healthy_policy_compliant" ? useLiveForA : false
                       )
                     }
-                    className="min-h-[38px] w-full rounded-xl bg-[#14F195] px-3 py-1.5 text-xs font-bold text-[#08090D] transition hover:bg-[#2BF5A1] disabled:opacity-50"
+                    className="min-h-[38px] w-full rounded-xl bg-[#14F195] px-3 py-1.5 text-xs font-bold text-[#0a0b0d] transition hover:bg-[#2BF5A1] disabled:opacity-50"
                   >
                     {loading && selected
-                      ? "Evaluating..."
+                      ?"Evaluating..."
                       : `Run Scenario ${s.code}${
-                          s.id === "healthy_policy_compliant" && useLiveForA ? " (Live)" : " (Fixture)"
+                          s.id ==="healthy_policy_compliant" && useLiveForA ?" (Live)" :" (Fixture)"
                         }`}
                   </button>
                 </div>
@@ -162,7 +162,7 @@ export function JudgeModeTab() {
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl border border-[#F43F5E]/40 bg-[#2A1219] p-3.5 text-xs text-[#FDA4AF]"
+            className="mt-4 rounded-2xl /40 bg-[#FF5C7A]/10 p-3.5 text-xs text-[#FF5C7A]"
           >
             {error}
           </div>
@@ -173,15 +173,15 @@ export function JudgeModeTab() {
         <div className="space-y-5">
           {/* Unmistakable Live vs Simulated Data Mode Banner */}
           <div
-            className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs ${
-              result.data_mode === "LIVE_MARKET_DATA"
-                ? "border-[#14F195]/40 bg-[#0F2A21] text-[#14F195]"
-                : "border-[#F59E0B]/40 bg-[#271E0F] text-[#FCD34D]"
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs ${
+              result.data_mode ==="LIVE_MARKET_DATA"
+                ?"/40 bg-[#14F195]/10 text-[#14F195]"
+                :"/40 bg-[#F59E0B]/10 text-[#F59E0B]"
             }`}
           >
             <div className="font-semibold">{result.data_mode_banner}</div>
             <span
-              className={`rounded-lg border px-2.5 py-0.5 font-data text-xs font-bold ${
+              className={`rounded-lg px-2.5 py-0.5 font-data text-xs font-bold ${
                 OUTCOME_BADGE[result.simulation.outcome]
               }`}
             >
@@ -190,9 +190,9 @@ export function JudgeModeTab() {
           </div>
 
           {/* 5-Question Judge Walkthrough Grid */}
-          <section className="rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
+          <section className="rounded-2xl bg-[#111215] p-4 sm:p-6">
             <h2 className="text-base font-semibold text-white">{result.title}</h2>
-            <p className="mt-1 text-xs text-[#8E98AD]">{result.safety_disclaimer}</p>
+            <p className="mt-1 text-xs text-[#8a919e]">{result.safety_disclaimer}</p>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               {[
@@ -204,10 +204,10 @@ export function JudgeModeTab() {
               ].map(([label, text]) => (
                 <div
                   key={label}
-                  className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-3.5 text-xs"
+                  className="rounded-2xl bg-[#17181c] p-3.5 text-xs"
                 >
                   <div className="font-data text-[11px] font-semibold text-[#14F195]">{label}</div>
-                  <p className="mt-1.5 leading-relaxed text-[#CBD5E1]">{text}</p>
+                  <p className="mt-1.5 leading-relaxed text-[#c9cdd4]">{text}</p>
                 </div>
               ))}
             </div>
@@ -215,26 +215,26 @@ export function JudgeModeTab() {
             {/* Separated Risk Dimensions */}
             {result.dossier.assessment && (
               <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3">
-                  <div className="text-[10px] text-[#8E98AD]">Risk Severity</div>
+                <div className="rounded-xl bg-[#17181c] p-3">
+                  <div className="text-[10px] text-[#8a919e]">Risk Severity</div>
                   <div className="mt-1 font-data text-sm font-bold text-white">
                     {result.dossier.assessment.severity}
                   </div>
                 </div>
-                <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3">
-                  <div className="text-[10px] text-[#8E98AD]">Evidence Coverage</div>
+                <div className="rounded-xl bg-[#17181c] p-3">
+                  <div className="text-[10px] text-[#8a919e]">Evidence Coverage</div>
                   <div className="mt-1 font-data text-sm font-bold text-white">
                     {Math.round(result.dossier.assessment.evidence_coverage * 100)}%
                   </div>
                 </div>
-                <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3">
-                  <div className="text-[10px] text-[#8E98AD]">Confidence</div>
+                <div className="rounded-xl bg-[#17181c] p-3">
+                  <div className="text-[10px] text-[#8a919e]">Confidence</div>
                   <div className="mt-1 font-data text-sm font-bold text-white">
                     {result.dossier.assessment.confidence}
                   </div>
                 </div>
-                <div className="rounded-xl border border-[#202738] bg-[#0C0F17] p-3">
-                  <div className="text-[10px] text-[#8E98AD]">Data Freshness</div>
+                <div className="rounded-xl bg-[#17181c] p-3">
+                  <div className="text-[10px] text-[#8a919e]">Data Freshness</div>
                   <div className="mt-1 font-data text-sm font-bold text-white">
                     {result.dossier.assessment.data_freshness}
                   </div>
@@ -245,14 +245,14 @@ export function JudgeModeTab() {
 
           {/* Evidence + Risk Breakdown + AI vs Policy Audit */}
           <div className="grid gap-5 lg:grid-cols-12">
-            <section className="rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6 lg:col-span-7">
+            <section className="rounded-2xl bg-[#111215] p-4 sm:p-6 lg:col-span-7">
               <h3 className="text-sm font-semibold text-white">
                 Deterministic Risk Breakdown ({result.dossier.flags.length} finding
-                {result.dossier.flags.length === 1 ? "" : "s"})
+                {result.dossier.flags.length === 1 ?"" :"s"})
               </h3>
 
               {result.dossier.flags.length === 0 ? (
-                <div className="mt-3 rounded-2xl border border-[#14F195]/30 bg-[#0F2A21]/60 p-4 text-xs text-[#CBD5E1]">
+                <div className="mt-3 rounded-2xl /30 bg-[#14F195]/[0.08] p-4 text-xs text-[#c9cdd4]">
                   Zero risk or unknown findings triggered across CoinGecko + Solana RPC checks.
                   Reminder: passing checks does not guarantee an asset is risk-free.
                 </div>
@@ -261,23 +261,23 @@ export function JudgeModeTab() {
                   {result.dossier.flags.map((f, idx) => (
                     <div
                       key={`${f.code}-${idx}`}
-                      className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-3 text-xs"
+                      className="rounded-2xl bg-[#17181c] p-3 text-xs"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-[#161C29] px-1.5 py-0.5 font-data text-[10px] font-semibold text-[#FCD34D]">
-                            {f.category || "WARNING"}
+                          <span className="rounded bg-[#1e2025] px-1.5 py-0.5 font-data text-[10px] font-semibold text-[#F59E0B]">
+                            {f.category ||"WARNING"}
                           </span>
                           <span className="font-semibold text-white">{f.title}</span>
                         </div>
-                        <span className="font-data text-[10px] text-[#8E98AD]">
-                          {f.severity} · {f.hard_block ? "HARD BLOCK" : `-${f.penalty} pts`}
+                        <span className="font-data text-[10px] text-[#8a919e]">
+                          {f.severity} · {f.hard_block ?"HARD BLOCK" : `-${f.penalty} pts`}
                         </span>
                       </div>
-                      <p className="mt-1 text-[#CBD5E1]">{f.detail}</p>
-                      <div className="mt-1 font-data text-[10px] text-[#8E98AD]">
-                        Rule: {f.code} · Source: {f.data_source || "CoinGecko"} · Ref:{" "}
-                        {f.evidence_ref || "deterministic"}
+                      <p className="mt-1 text-[#c9cdd4]">{f.detail}</p>
+                      <div className="mt-1 font-data text-[10px] text-[#8a919e]">
+                        Rule: {f.code} · Source: {f.data_source ||"CoinGecko"} · Ref:{""}
+                        {f.evidence_ref ||"deterministic"}
                       </div>
                     </div>
                   ))}
@@ -285,17 +285,17 @@ export function JudgeModeTab() {
               )}
 
               {/* Evidence Receipts */}
-              <div className="mt-4 border-t border-[#202738] pt-4">
+              <div className="mt-4 border-t border-[#1e2025] pt-4">
                 <div className="text-xs font-semibold text-white">
                   Evidence Receipts ({result.dossier.receipts.length})
                 </div>
-                <div className="mt-2 space-y-1.5 font-data text-[11px] text-[#8E98AD]">
+                <div className="mt-2 space-y-1.5 font-data text-[11px] text-[#8a919e]">
                   {result.dossier.receipts.map((r, i) => (
                     <div
                       key={i}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0C0F17] px-3 py-1.5"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#17181c] px-3 py-1.5"
                     >
-                      <span className="text-[#CBD5E1]">{r.endpoint}</span>
+                      <span className="text-[#c9cdd4]">{r.endpoint}</span>
                       <span>
                         sha256:{r.sha256_prefix} · {fmtTimestamp(r.fetched_at)}
                       </span>
@@ -307,14 +307,14 @@ export function JudgeModeTab() {
 
             {/* Right: AI Grounding, Decision Log & Verified Devnet Proof */}
             <div className="space-y-5 lg:col-span-5">
-              <section className="rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6">
+              <section className="rounded-2xl bg-[#111215] p-4 sm:p-6">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-white">AI Explanation &amp; Grounding</h3>
                   <span
-                    className={`rounded border px-2 py-0.5 font-data text-[10px] font-semibold ${
+                    className={`rounded px-2 py-0.5 font-data text-[10px] font-semibold ${
                       result.grounding_audit.passed
-                        ? "border-[#14F195]/30 bg-[#0F2A21] text-[#14F195]"
-                        : "border-[#F43F5E]/40 bg-[#2A1219] text-[#FDA4AF]"
+                        ?"/30 bg-[#14F195]/10 text-[#14F195]"
+                        :"/40 bg-[#FF5C7A]/10 text-[#FF5C7A]"
                     }`}
                   >
                     {result.grounding_audit.passed
@@ -322,15 +322,15 @@ export function JudgeModeTab() {
                       : `AI Overridden (${result.grounding_audit.grounding_score}/100)`}
                   </span>
                 </div>
-                <p className="mt-2 text-xs leading-relaxed text-[#CBD5E1]">
+                <p className="mt-2 text-xs leading-relaxed text-[#c9cdd4]">
                   {result.grounding_audit.corrected_summary}
                 </p>
                 {result.grounding_audit.mismatches.length > 0 && (
-                  <div className="mt-3 space-y-1.5 border-t border-[#202738] pt-3">
+                  <div className="mt-3 space-y-1.5 border-t border-[#1e2025] pt-3">
                     {result.grounding_audit.mismatches.map((m, i) => (
                       <div
                         key={i}
-                        className="rounded-xl bg-[#2A1219]/70 px-2.5 py-1.5 font-data text-[11px] text-[#FDA4AF]"
+                        className="rounded-xl bg-[#FF5C7A]/[0.08] px-2.5 py-1.5 font-data text-[11px] text-[#FF5C7A]"
                       >
                         [{m.severity} / {m.field}] {m.reason}
                       </div>
@@ -339,22 +339,22 @@ export function JudgeModeTab() {
                 )}
               </section>
 
-              <section className="rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-6 text-xs">
+              <section className="rounded-2xl bg-[#111215] p-4 sm:p-6 text-xs">
                 <h3 className="text-sm font-semibold text-white">Decision Log &amp; Devnet Proof</h3>
                 <dl className="mt-3 space-y-2 font-data text-[11px]">
-                  <div className="flex justify-between gap-2 rounded-xl bg-[#0C0F17] px-3 py-2">
-                    <dt className="text-[#8E98AD]">Decision ID</dt>
+                  <div className="flex justify-between gap-2 rounded-xl bg-[#17181c] px-3 py-2">
+                    <dt className="text-[#8a919e]">Decision ID</dt>
                     <dd className="text-white">{result.decision_log.decision_id}</dd>
                   </div>
-                  <div className="flex justify-between gap-2 rounded-xl bg-[#0C0F17] px-3 py-2">
-                    <dt className="text-[#8E98AD]">Human Approval</dt>
+                  <div className="flex justify-between gap-2 rounded-xl bg-[#17181c] px-3 py-2">
+                    <dt className="text-[#8a919e]">Human Approval</dt>
                     <dd className="text-white">{result.decision_log.human_approval_state}</dd>
                   </div>
-                  <div className="flex justify-between gap-2 rounded-xl bg-[#0C0F17] px-3 py-2">
-                    <dt className="text-[#8E98AD]">Anchor Program (Devnet)</dt>
+                  <div className="flex justify-between gap-2 rounded-xl bg-[#17181c] px-3 py-2">
+                    <dt className="text-[#8a919e]">Anchor Program (Devnet)</dt>
                     <dd>
                       <a
-                        href={solscanAccountUrl(result.devnet_proof.program_id, "devnet")}
+                        href={solscanAccountUrl(result.devnet_proof.program_id,"devnet")}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[#14F195] hover:underline"
@@ -364,11 +364,11 @@ export function JudgeModeTab() {
                       </a>
                     </dd>
                   </div>
-                  <div className="flex justify-between gap-2 rounded-xl bg-[#0C0F17] px-3 py-2">
-                    <dt className="text-[#8E98AD]">Verified Blocked Receipt Tx</dt>
+                  <div className="flex justify-between gap-2 rounded-xl bg-[#17181c] px-3 py-2">
+                    <dt className="text-[#8a919e]">Verified Blocked Receipt Tx</dt>
                     <dd>
                       <a
-                        href={solscanTxUrl(result.devnet_proof.blocked_audit_tx, "devnet")}
+                        href={solscanTxUrl(result.devnet_proof.blocked_audit_tx,"devnet")}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[#14F195] hover:underline"
@@ -379,7 +379,7 @@ export function JudgeModeTab() {
                     </dd>
                   </div>
                 </dl>
-                <p className="mt-2.5 text-[11px] leading-relaxed text-[#8E98AD]">
+                <p className="mt-2.5 text-[11px] leading-relaxed text-[#8a919e]">
                   {result.devnet_proof.note}
                 </p>
               </section>

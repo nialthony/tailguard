@@ -1,9 +1,9 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDownIcon, ExternalLinkIcon, RefreshIcon } from "@/components/Icons";
-import { McpConsoleCard } from "@/components/McpConsoleCard";
-import { TokenAvatar } from "@/components/TokenAvatar";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from"react";
+import { ChevronDownIcon, ExternalLinkIcon, RefreshIcon } from"@/components/Icons";
+import { McpConsoleCard } from"@/components/McpConsoleCard";
+import { TokenAvatar } from"@/components/TokenAvatar";
 import {
   fmtTimestamp,
   fmtUsd,
@@ -16,8 +16,8 @@ import {
   tailguardApi,
   Verdict,
   WalletPnLResponse,
-} from "@/lib/api";
-import { solscanAccountUrl } from "@/lib/solanaWallet";
+} from"@/lib/api";
+import { solscanAccountUrl } from"@/lib/solanaWallet";
 
 const DEFAULT_WEIGHTS: OpportunityWeights = {
   market_activity: 20,
@@ -29,28 +29,28 @@ const DEFAULT_WEIGHTS: OpportunityWeights = {
 };
 
 const FILTER_OPTIONS: { id: RadarFilterId; label: string }[] = [
-  { id: "all", label: "All Scanned" },
-  { id: "new_pools", label: "New Pools" },
-  { id: "trending_pools", label: "Trending Pools" },
-  { id: "high_liquidity", label: "High Liquidity" },
-  { id: "volume_acceleration", label: "Volume Acceleration" },
-  { id: "suspicious_activity", label: "Suspicious Activity" },
-  { id: "holder_growth", label: "Holder Growth" },
-  { id: "insufficient_data", label: "Insufficient Data" },
+  { id:"all", label:"All Scanned" },
+  { id:"new_pools", label:"New Pools" },
+  { id:"trending_pools", label:"Trending Pools" },
+  { id:"high_liquidity", label:"High Liquidity" },
+  { id:"volume_acceleration", label:"Volume Acceleration" },
+  { id:"suspicious_activity", label:"Suspicious Activity" },
+  { id:"holder_growth", label:"Holder Growth" },
+  { id:"insufficient_data", label:"Insufficient Data" },
 ];
 
 const VERDICT_STYLE: Record<Verdict, string> = {
-  ALLOW: "bg-[#14F195]/10 text-[#14F195]",
-  CAUTION: "bg-[#F59E0B]/12 text-[#F59E0B]",
-  BLOCK: "bg-[#FF5C7A]/12 text-[#FF5C7A]",
-  UNKNOWN: "bg-[#F59E0B]/12 text-[#F59E0B]",
+  ALLOW:"bg-[#14F195]/10 text-[#14F195]",
+  CAUTION:"bg-[#F59E0B]/12 text-[#F59E0B]",
+  BLOCK:"bg-[#FF5C7A]/12 text-[#FF5C7A]",
+  UNKNOWN:"bg-[#F59E0B]/12 text-[#F59E0B]",
 };
 
 const INTERVAL_OPTIONS: { seconds: number; label: string }[] = [
-  { seconds: 15, label: "15s" },
-  { seconds: 30, label: "30s" },
-  { seconds: 60, label: "60s" },
-  { seconds: 0, label: "Paused" },
+  { seconds: 15, label:"15s" },
+  { seconds: 30, label:"30s" },
+  { seconds: 60, label:"60s" },
+  { seconds: 0, label:"Paused" },
 ];
 
 const BATCH_SIZE_OPTIONS = [12, 18, 24] as const;
@@ -58,10 +58,10 @@ const MAX_ACCUMULATED_POOLS = 60;
 const MAX_RADAR_PAGES = 5;
 const NEW_BADGE_TTL_MS = 45_000;
 
-const SAMPLE_SOLANA_WALLET = "AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
+const SAMPLE_SOLANA_WALLET ="AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
 
 function fmtPoolAge(hours: number | null | undefined): string {
-  if (typeof hours !== "number" || !Number.isFinite(hours)) return "Unavailable";
+  if (typeof hours !=="number" || !Number.isFinite(hours)) return"Unavailable";
   if (hours < 1) return `${Math.max(1, Math.round(hours * 60))}m`;
   if (hours < 48) return `${hours.toFixed(1)}h`;
   return `${Math.round(hours / 24)}d`;
@@ -69,16 +69,16 @@ function fmtPoolAge(hours: number | null | undefined): string {
 
 function fmtPriority(priority: string): { label: string; cls: string } {
   switch (priority) {
-    case "HIGH_PRIORITY":
-      return { label: "High research priority", cls: "text-[#14F195]" };
-    case "MODERATE_PRIORITY":
-      return { label: "Moderate priority", cls: "text-[#CBD5E1]" };
-    case "FLAGGED_HIGH_RISK":
-      return { label: "Flagged high risk", cls: "text-[#FDA4AF]" };
-    case "INSUFFICIENT_DATA":
-      return { label: "Insufficient data", cls: "text-[#FCD34D]" };
+    case"HIGH_PRIORITY":
+      return { label:"High research priority", cls:"text-[#14F195]" };
+    case"MODERATE_PRIORITY":
+      return { label:"Moderate priority", cls:"text-[#c9cdd4]" };
+    case"FLAGGED_HIGH_RISK":
+      return { label:"Flagged high risk", cls:"text-[#FF5C7A]" };
+    case"INSUFFICIENT_DATA":
+      return { label:"Insufficient data", cls:"text-[#F59E0B]" };
     default:
-      return { label: "Low priority", cls: "text-[#8E98AD]" };
+      return { label:"Low priority", cls:"text-[#8a919e]" };
   }
 }
 
@@ -108,7 +108,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [radarMeta, setRadarMeta] = useState<Pick<
     RadarFeedResponse,
-    "generated_at" | "methodology_note" | "attribution"
+    "generated_at" |"methodology_note" |"attribution"
   > | null>(null);
 
   const [initialLoading, setInitialLoading] = useState<boolean>(true);
@@ -135,12 +135,12 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
       limit?: number;
       customWeights?: OpportunityWeights;
       replaceAll?: boolean;
-      mode?: "initial" | "auto" | "manual" | "load_more";
+      mode?:"initial" |"auto" |"manual" |"load_more";
     }) => {
-      if (inFlightRef.current && opts.mode === "auto") return;
+      if (inFlightRef.current && opts.mode ==="auto") return;
       inFlightRef.current = true;
-      const mode = opts.mode ?? "manual";
-      if (mode === "load_more") {
+      const mode = opts.mode ??"manual";
+      if (mode ==="load_more") {
         setLoadingMore(true);
       } else {
         setSyncing(true);
@@ -149,7 +149,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
 
       try {
         const res = await tailguardApi.radarDiscover({
-          filter: "all",
+          filter:"all",
           refresh: opts.refresh ?? true,
           limit: opts.limit ?? batchLimit,
           page: opts.page ?? 1,
@@ -202,11 +202,11 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
 
         hasSeededRef.current = true;
       } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (err instanceof DOMException && err.name ==="AbortError") return;
         setError(
           err instanceof Error
             ? err.message
-            : "Could not sync live CoinGecko Intelligence Radar."
+            :"Could not sync live CoinGecko Intelligence Radar."
         );
       } finally {
         inFlightRef.current = false;
@@ -226,7 +226,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
       limit: batchLimit,
       customWeights: weights,
       replaceAll: hasSeededRef.current,
-      mode: "initial",
+      mode:"initial",
     });
   }, [weights, batchLimit, fetchBatch]);
 
@@ -254,7 +254,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
             refresh: true,
             limit: batchLimit,
             customWeights: weights,
-            mode: "auto",
+            mode:"auto",
           });
           setLoadedPage((p) => Math.max(p, nextPage));
           return intervalSec;
@@ -274,7 +274,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
       refresh: true,
       limit: batchLimit,
       customWeights: weights,
-      mode: "load_more",
+      mode:"load_more",
     });
   };
 
@@ -285,7 +285,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
       refresh: true,
       limit: batchLimit,
       customWeights: weights,
-      mode: "manual",
+      mode:"manual",
     });
   };
 
@@ -293,8 +293,8 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
   const allCandidates = useMemo(() => {
     const list = Object.values(candidateMap);
     return list.sort((a, b) => {
-      const aFlagged = a.research_priority === "FLAGGED_HIGH_RISK" ? 1 : 0;
-      const bFlagged = b.research_priority === "FLAGGED_HIGH_RISK" ? 1 : 0;
+      const aFlagged = a.research_priority ==="FLAGGED_HIGH_RISK" ? 1 : 0;
+      const bFlagged = b.research_priority ==="FLAGGED_HIGH_RISK" ? 1 : 0;
       if (aFlagged !== bFlagged) return aFlagged - bFlagged;
       if (b.opportunity_score !== a.opportunity_score) {
         return b.opportunity_score - a.opportunity_score;
@@ -307,7 +307,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
   const filterCounts = useMemo(() => {
     const counts: Record<string, number> = { all: allCandidates.length };
     for (const opt of FILTER_OPTIONS) {
-      if (opt.id === "all") continue;
+      if (opt.id ==="all") continue;
       counts[opt.id] = allCandidates.filter((c) => c.matched_filters.includes(opt.id)).length;
     }
     return counts;
@@ -317,7 +317,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
   const candidates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allCandidates.filter((cand) => {
-      if (activeFilter !== "all" && !cand.matched_filters.includes(activeFilter)) {
+      if (activeFilter !=="all" && !cand.matched_filters.includes(activeFilter)) {
         return false;
       }
       if (!q) return true;
@@ -353,7 +353,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
       const res = await tailguardApi.walletPnl(target);
       setWalletData(res);
     } catch (err) {
-      setWalletError(err instanceof Error ? err.message : "Wallet PnL lookup failed.");
+      setWalletError(err instanceof Error ? err.message :"Wallet PnL lookup failed.");
     } finally {
       setLoadingWallet(false);
     }
@@ -370,19 +370,19 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
             <div className="flex flex-wrap items-center gap-3 font-data text-xs">
               <span
                 className={`inline-flex items-center gap-1.5 font-medium ${
-                  isLiveRunning ? "text-[#14F195]" : "text-[#F59E0B]"
+                  isLiveRunning ?"text-[#14F195]" :"text-[#F59E0B]"
                 }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    isLiveRunning ? "animate-pulse bg-[#14F195]" : "bg-[#F59E0B]"
+                    isLiveRunning ?"animate-pulse bg-[#14F195]" :"bg-[#F59E0B]"
                   }`}
                 />
                 {syncing
-                  ? "Syncing..."
+                  ?"Syncing..."
                   : isLiveRunning
                   ? `Live · ${countdownSec}s`
-                  : "Paused"}
+                  :"Paused"}
               </span>
               <span className="text-[#7a818e]">
                 {allCandidates.length} pools tracked
@@ -402,7 +402,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
               onClick={() => setShowWeights((v) => !v)}
               className="min-h-[36px] rounded-lg bg-[#17181c] px-3.5 py-2 text-xs font-medium text-[#c9cdd4] transition hover:bg-[#282b31] hover:text-white"
             >
-              {showWeights ? "Hide weights" : "Weights"}
+              {showWeights ?"Hide weights" :"Weights"}
             </button>
             <button
               type="button"
@@ -410,8 +410,8 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
               disabled={syncing}
               className="inline-flex min-h-[36px] shrink-0 items-center gap-2 rounded-lg bg-[#14F195] px-4 py-2 text-xs font-semibold text-[#0a0b0d] transition hover:bg-[#2BF5A1] disabled:opacity-50"
             >
-              <RefreshIcon className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-              {syncing ? "Syncing..." : "Sync now"}
+              <RefreshIcon className={`h-3.5 w-3.5 ${syncing ?"animate-spin" :""}`} />
+              {syncing ?"Syncing..." :"Sync now"}
             </button>
           </div>
         </div>
@@ -433,9 +433,9 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                     className={`rounded-md px-2.5 py-1 font-data text-[11px] font-medium transition ${
                       intervalSec === opt.seconds
                         ? opt.seconds === 0
-                          ? "bg-[#282b31] text-[#F59E0B]"
-                          : "bg-[#14F195]/15 text-[#14F195]"
-                        : "text-[#8a919e] hover:text-white"
+                          ?"bg-[#282b31] text-[#F59E0B]"
+                          :"bg-[#14F195]/15 text-[#14F195]"
+                        :"text-[#8a919e] hover:text-white"
                     }`}
                   >
                     {opt.label}
@@ -454,8 +454,8 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                     onClick={() => setBatchLimit(size)}
                     className={`rounded-md px-2 py-1 font-data text-[11px] font-medium transition ${
                       batchLimit === size
-                        ? "bg-[#282b31] text-white"
-                        : "text-[#8a919e] hover:text-white"
+                        ?"bg-[#282b31] text-white"
+                        :"text-[#8a919e] hover:text-white"
                     }`}
                   >
                     {size}
@@ -482,19 +482,19 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
 
         {/* Configurable Opportunity Score Weights Drawer */}
         {showWeights && (
-          <div className="mt-4 rounded-2xl border border-[#202738] bg-[#0C0F17] p-4">
+          <div className="mt-4 rounded-2xl bg-[#17181c] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-semibold text-white">
                   Configurable Opportunity Score Weights (Hypothesis Defaults)
                 </div>
-                <p className="mt-0.5 text-[11px] text-[#8E98AD]">
+                <p className="mt-0.5 text-[11px] text-[#8a919e]">
                   Weights prioritize research order only and do not predict returns. Total must equal 100%.
                 </p>
               </div>
               <span
                 className={`font-data text-xs font-semibold ${
-                  draftSum === 100 ? "text-[#14F195]" : "text-[#FDA4AF]"
+                  draftSum === 100 ?"text-[#14F195]" :"text-[#FF5C7A]"
                 }`}
               >
                 Total: {draftSum}%
@@ -504,16 +504,16 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
             <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
               {(
                 [
-                  ["market_activity", "Market Activity"],
-                  ["liquidity_quality", "Liquidity Quality"],
-                  ["holder_dynamics", "Holder Dynamics"],
-                  ["wallet_distribution", "Wallet Dist."],
-                  ["trading_behavior", "Trading Behavior"],
-                  ["data_reliability", "Data Reliability"],
+                  ["market_activity","Market Activity"],
+                  ["liquidity_quality","Liquidity Quality"],
+                  ["holder_dynamics","Holder Dynamics"],
+                  ["wallet_distribution","Wallet Dist."],
+                  ["trading_behavior","Trading Behavior"],
+                  ["data_reliability","Data Reliability"],
                 ] as const
               ).map(([key, label]) => (
                 <div key={key}>
-                  <label htmlFor={`radar-w-${key}`} className="block text-[11px] text-[#8E98AD]">
+                  <label htmlFor={`radar-w-${key}`} className="block text-[11px] text-[#8a919e]">
                     {label} (%)
                   </label>
                   <input
@@ -528,7 +528,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                         [key]: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
                       })
                     }
-                    className="mt-1 min-h-[38px] w-full rounded-xl border border-[#202738] bg-[#121620] px-2.5 py-1.5 font-data text-xs text-white focus:border-[#14F195]"
+                    className="mt-1 min-h-[38px] w-full rounded-xl bg-[#111215] px-2.5 py-1.5 font-data text-xs text-white"
                   />
                 </div>
               ))}
@@ -539,7 +539,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                 type="button"
                 onClick={applyDraftWeights}
                 disabled={draftSum !== 100}
-                className="min-h-[36px] rounded-xl bg-[#14F195] px-3.5 py-1.5 text-xs font-semibold text-[#08090D] transition hover:bg-[#2BF5A1] disabled:cursor-not-allowed disabled:opacity-40"
+                className="min-h-[36px] rounded-xl bg-[#14F195] px-3.5 py-1.5 text-xs font-semibold text-[#0a0b0d] transition hover:bg-[#2BF5A1] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Apply weights
               </button>
@@ -549,7 +549,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                   setDraftWeights(DEFAULT_WEIGHTS);
                   setWeights(DEFAULT_WEIGHTS);
                 }}
-                className="min-h-[36px] rounded-xl border border-[#202738] bg-[#121620] px-3.5 py-1.5 text-xs font-medium text-[#CBD5E1] hover:text-white"
+                className="min-h-[36px] rounded-xl bg-[#111215] px-3.5 py-1.5 text-xs font-medium text-[#c9cdd4] hover:text-white"
               >
                 Reset defaults (20/20/15/15/15/15)
               </button>
@@ -571,8 +571,8 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                 onClick={() => setActiveFilter(opt.id)}
                 className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   selected
-                    ? "bg-[#14F195]/15 text-[#14F195]"
-                    : "bg-[#17181c] text-[#c9cdd4] hover:bg-[#282b31] hover:text-white"
+                    ?"bg-[#14F195]/15 text-[#14F195]"
+                    :"bg-[#17181c] text-[#c9cdd4] hover:bg-[#282b31] hover:text-white"
                 }`}
               >
                 <span>{opt.label}</span>
@@ -587,7 +587,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl border border-[#F43F5E]/40 bg-[#2A1219] p-3.5 text-xs text-[#FDA4AF]"
+            className="mt-4 rounded-2xl /40 bg-[#FF5C7A]/10 p-3.5 text-xs text-[#FF5C7A]"
           >
             {error}
           </div>
@@ -606,13 +606,13 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                 ? fmtUsd(cand.market_cap_usd, true)
                 : cand.fdv_usd != null
                 ? `${fmtUsd(cand.fdv_usd, true)} FDV`
-                : "Unavailable";
+                :"Unavailable";
 
             return (
               <div
                 key={cand.token_address}
-                className={`rounded-2xl border bg-[#0C0F17] p-3.5 transition ${
-                  isNew ? "border-[#14F195]/50" : "border-[#202738]"
+                className={`rounded-2xl bg-[#17181c] p-3.5 transition ${
+                  isNew ?"/50" :""
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -622,43 +622,43 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                       <div className="flex items-center gap-1.5 truncate text-sm font-semibold text-white">
                         <span>{cand.symbol}</span>
                         {isNew && (
-                          <span className="rounded bg-[#0F2A21] px-1.5 py-0.5 font-data text-[9px] font-bold text-[#14F195]">
+                          <span className="rounded bg-[#14F195]/10 px-1.5 py-0.5 font-data text-[9px] font-bold text-[#14F195]">
                             NEW
                           </span>
                         )}
-                        <span className="truncate font-normal text-[#8E98AD]">({cand.name})</span>
+                        <span className="truncate font-normal text-[#8a919e]">({cand.name})</span>
                       </div>
-                      <div className="truncate font-data text-[11px] text-[#8E98AD]">
+                      <div className="truncate font-data text-[11px] text-[#8a919e]">
                         {shortAddr(cand.token_address)} · {cand.dex} · Age {fmtPoolAge(cand.pool_age_hours)}
                       </div>
                     </div>
                   </div>
                   <span
-                    className={`shrink-0 rounded-lg border px-2 py-0.5 font-data text-[11px] font-semibold ${VERDICT_STYLE[cand.risk_verdict]}`}
+                    className={`shrink-0 rounded-lg px-2 py-0.5 font-data text-[11px] font-semibold ${VERDICT_STYLE[cand.risk_verdict]}`}
                   >
                     {cand.risk_verdict}
                   </span>
                 </div>
 
-                <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-[#202738] pt-2.5 font-data text-xs">
+                <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-[#1e2025] pt-2.5 font-data text-xs">
                   <div>
-                    <dt className="text-[10px] text-[#8E98AD]">Opportunity Score</dt>
+                    <dt className="text-[10px] text-[#8a919e]">Opportunity Score</dt>
                     <dd className="font-semibold text-white">
-                      {cand.opportunity_score.toFixed(1)}/100{" "}
+                      {cand.opportunity_score.toFixed(1)}/100{""}
                       <span className={`font-sans text-[10px] ${prio.cls}`}>({prio.label})</span>
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[10px] text-[#8E98AD]">Market Cap / FDV</dt>
-                    <dd className="text-[#CBD5E1]">{mcapDisplay}</dd>
+                    <dt className="text-[10px] text-[#8a919e]">Market Cap / FDV</dt>
+                    <dd className="text-[#c9cdd4]">{mcapDisplay}</dd>
                   </div>
                   <div>
-                    <dt className="text-[10px] text-[#8E98AD]">Liquidity</dt>
+                    <dt className="text-[10px] text-[#8a919e]">Liquidity</dt>
                     <dd className="font-semibold text-white">{fmtUsd(cand.liquidity_usd, true)}</dd>
                   </div>
                   <div>
-                    <dt className="text-[10px] text-[#8E98AD]">24h Volume</dt>
-                    <dd className="text-[#CBD5E1]">
+                    <dt className="text-[10px] text-[#8a919e]">24h Volume</dt>
+                    <dd className="text-[#c9cdd4]">
                       {fmtUsd(cand.volume_h24_usd, true)}
                       {cand.signals.volume_acceleration_ratio != null && (
                         <span className="ml-1 text-[10px] text-[#14F195]">
@@ -669,7 +669,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                   </div>
                 </dl>
 
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E98AD]">
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8a919e]">
                   <span className="font-data">
                     {cand.freshness_status.toUpperCase()} · {fmtTimestamp(cand.last_updated_at)}
                   </span>
@@ -678,7 +678,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                     onClick={() => setExpandedPool(isExpanded ? null : cand.pool_address)}
                     className="font-medium text-[#14F195] hover:underline"
                   >
-                    {isExpanded ? "Hide score breakdown" : "Score breakdown"}
+                    {isExpanded ?"Hide score breakdown" :"Score breakdown"}
                   </button>
                 </div>
 
@@ -687,7 +687,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                 <button
                   type="button"
                   onClick={() => onSelectForInvestigation(cand.report)}
-                  className="mt-3 min-h-[40px] w-full rounded-xl border border-[#2E374E] bg-[#121620] px-3 py-2 text-xs font-semibold text-white transition hover:border-[#14F195] hover:text-[#14F195]"
+                  className="mt-3 min-h-[40px] w-full rounded-xl bg-[#111215] px-3 py-2 text-xs font-semibold text-white transition hover:text-[#14F195]"
                 >
                   Investigate token
                 </button>
@@ -696,10 +696,10 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
           })}
 
           {candidates.length === 0 && (
-            <div className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-6 text-center text-xs text-[#8E98AD]">
+            <div className="rounded-2xl bg-[#17181c] p-6 text-center text-xs text-[#8a919e]">
               {initialLoading || syncing
-                ? "Fetching live Solana pools from CoinGecko Analyst API..."
-                : "No pools matched this filter or search query in the current live stream."}
+                ?"Fetching live Solana pools from CoinGecko Analyst API..."
+                :"No pools matched this filter or search query in the current live stream."}
             </div>
           )}
         </div>
@@ -708,7 +708,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
         <div className="mt-5 hidden overflow-x-auto md:block">
           <table className="w-full min-w-[820px] text-left text-xs">
             <thead>
-              <tr className="border-b border-[#202738] text-[11px] font-medium text-[#8E98AD]">
+              <tr className="border-b border-[#1e2025] text-[11px] font-medium text-[#8a919e]">
                 <th className="py-3 pr-3">Token &amp; Mint</th>
                 <th className="py-3 pr-3 text-right">MCap / FDV</th>
                 <th className="py-3 pr-3 text-right">Liquidity</th>
@@ -719,7 +719,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                 <th className="py-3 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#202738]/70">
+            <tbody className="divide-y divide-[#1e2025]">
               {candidates.map((cand) => {
                 const isExpanded = expandedPool === cand.pool_address;
                 const isNew =
@@ -731,13 +731,13 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                     ? fmtUsd(cand.market_cap_usd, true)
                     : cand.fdv_usd != null
                     ? `${fmtUsd(cand.fdv_usd, true)} FDV`
-                    : "Unavailable";
+                    :"Unavailable";
 
                 return (
                   <Fragment key={cand.token_address}>
                     <tr
-                      className={`transition hover:bg-[#191F2E]/50 ${
-                        isNew ? "bg-[#0F2A21]/25" : ""
+                      className={`transition hover:bg-[#282b31]/50 ${
+                        isNew ?"bg-[#14F195]/10/25" :""
                       }`}
                     >
                       <td className="py-3.5 pr-3">
@@ -747,15 +747,15 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                             <div className="flex items-center gap-1.5">
                               <span className="font-semibold text-white">{cand.symbol}</span>
                               {isNew && (
-                                <span className="rounded bg-[#0F2A21] px-1.5 py-0.5 font-data text-[9px] font-bold text-[#14F195]">
+                                <span className="rounded bg-[#14F195]/10 px-1.5 py-0.5 font-data text-[9px] font-bold text-[#14F195]">
                                   NEW
                                 </span>
                               )}
-                              <span className="max-w-[140px] truncate text-[#8E98AD]">{cand.name}</span>
+                              <span className="max-w-[140px] truncate text-[#8a919e]">{cand.name}</span>
                             </div>
-                            <div className="flex items-center gap-1.5 font-data text-[11px] text-[#8E98AD]">
+                            <div className="flex items-center gap-1.5 font-data text-[11px] text-[#8a919e]">
                               <a
-                                href={solscanAccountUrl(cand.token_address, "mainnet-beta")}
+                                href={solscanAccountUrl(cand.token_address,"mainnet-beta")}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="inline-flex items-center gap-0.5 hover:text-[#14F195]"
@@ -768,11 +768,11 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                           </div>
                         </div>
                       </td>
-                      <td className="py-3.5 pr-3 text-right font-data text-[#CBD5E1]">{mcapDisplay}</td>
+                      <td className="py-3.5 pr-3 text-right font-data text-[#c9cdd4]">{mcapDisplay}</td>
                       <td className="py-3.5 pr-3 text-right font-data font-semibold text-white">
                         {fmtUsd(cand.liquidity_usd, true)}
                       </td>
-                      <td className="py-3.5 pr-3 text-right font-data text-[#CBD5E1]">
+                      <td className="py-3.5 pr-3 text-right font-data text-[#c9cdd4]">
                         <div>{fmtUsd(cand.volume_h24_usd, true)}</div>
                         {cand.signals.volume_acceleration_ratio != null && (
                           <div className="text-[10px] text-[#14F195]">
@@ -780,19 +780,19 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                           </div>
                         )}
                       </td>
-                      <td className="py-3.5 pr-3 text-right font-data text-[#CBD5E1]">
+                      <td className="py-3.5 pr-3 text-right font-data text-[#c9cdd4]">
                         {fmtPoolAge(cand.pool_age_hours)}
                       </td>
                       <td className="py-3.5 pr-3 text-right">
                         <button
                           type="button"
                           onClick={() => setExpandedPool(isExpanded ? null : cand.pool_address)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#202738] bg-[#0C0F17] px-2.5 py-1 font-data font-semibold text-white hover:border-[#14F195]"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#17181c] px-2.5 py-1 font-data font-semibold text-white"
                         >
                           <span>{cand.opportunity_score.toFixed(1)}</span>
                           <ChevronDownIcon
-                            className={`h-3 w-3 text-[#8E98AD] transition-transform ${
-                              isExpanded ? "rotate-180" : ""
+                            className={`h-3 w-3 text-[#8a919e] transition-transform ${
+                              isExpanded ?"rotate-180" :""
                             }`}
                           />
                         </button>
@@ -819,7 +819,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                       </td>
                     </tr>
                     {isExpanded && (
-                      <tr className="bg-[#0C0F17]/70">
+                      <tr className="bg-[#17181c]/70">
                         <td colSpan={8} className="p-4">
                           <DimensionBreakdown cand={cand} />
                         </td>
@@ -830,10 +830,10 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
               })}
               {candidates.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-sm text-[#8E98AD]">
+                  <td colSpan={8} className="py-8 text-center text-sm text-[#8a919e]">
                     {initialLoading || syncing
-                      ? "Fetching live Solana pools and evaluating 6 research dimensions..."
-                      : "No pools matched this filter or search query in the current live stream."}
+                      ?"Fetching live Solana pools and evaluating 6 research dimensions..."
+                      :"No pools matched this filter or search query in the current live stream."}
                   </td>
                 </tr>
               )}
@@ -842,12 +842,12 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
         </div>
 
         {/* Multi-Page Expansion Controls */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#202738] pt-4">
-          <div className="font-data text-xs text-[#8E98AD]">
-            Showing <strong className="text-white">{candidates.length}</strong> of{" "}
-            <strong className="text-white">{allCandidates.length}</strong> tracked pools · Sync cycles:{" "}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#1e2025] pt-4">
+          <div className="font-data text-xs text-[#8a919e]">
+            Showing <strong className="text-white">{candidates.length}</strong> of{""}
+            <strong className="text-white">{allCandidates.length}</strong> tracked pools · Sync cycles:{""}
             {syncCycleCount}
-            {lastSyncedAt ? ` · Last synced ${fmtTimestamp(lastSyncedAt)}` : ""}
+            {lastSyncedAt ? `· Last synced ${fmtTimestamp(lastSyncedAt)}`:""}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -856,7 +856,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                 type="button"
                 onClick={handleLoadMore}
                 disabled={loadingMore || syncing}
-                className="min-h-[38px] rounded-xl border border-[#14F195]/40 bg-[#0F2A21] px-4 py-1.5 text-xs font-semibold text-[#14F195] transition hover:border-[#14F195] disabled:opacity-50"
+                className="min-h-[38px] rounded-xl /40 bg-[#14F195]/10 px-4 py-1.5 text-xs font-semibold text-[#14F195] transition disabled:opacity-50"
               >
                 {loadingMore
                   ? `Scanning CoinGecko page ${loadedPage + 1}...`
@@ -868,9 +868,9 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
 
         {/* Source Attribution & Methodology Footer */}
         {radarMeta && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#202738] bg-[#0C0F17] px-3.5 py-2.5 text-[11px] text-[#8E98AD]">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#17181c] px-3.5 py-2.5 text-[11px] text-[#8a919e]">
             <span>{radarMeta.methodology_note}</span>
-            <span className="shrink-0 font-data text-[#CBD5E1]">
+            <span className="shrink-0 font-data text-[#c9cdd4]">
               {radarMeta.attribution} · Updated {fmtTimestamp(radarMeta.generated_at)}
             </span>
           </div>
@@ -878,7 +878,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
       </section>
 
       {/* Collapsible Research Tools: CoinGecko Remote MCP & Wallet PnL */}
-      <div className="rounded-3xl border border-[#202738] bg-[#121620] p-4 sm:p-5">
+      <div className="rounded-2xl bg-[#111215] p-4 sm:p-5">
         <button
           type="button"
           onClick={() => setShowTools((v) => !v)}
@@ -888,24 +888,24 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
             <div className="text-sm font-semibold text-white">
               CoinGecko Remote MCP Console &amp; Wallet PnL Forensics
             </div>
-            <div className="text-xs text-[#8E98AD]">
+            <div className="text-xs text-[#8a919e]">
               Run live JSON-RPC MCP queries or inspect realized/unrealized PnL for any Solana trader wallet.
             </div>
           </div>
           <ChevronDownIcon
-            className={`h-4 w-4 shrink-0 text-[#8E98AD] transition-transform ${
-              showTools ? "rotate-180" : ""
+            className={`h-4 w-4 shrink-0 text-[#8a919e] transition-transform ${
+              showTools ?"rotate-180" :""
             }`}
           />
         </button>
 
         {showTools && (
-          <div className="mt-5 space-y-6 border-t border-[#202738] pt-5">
+          <div className="mt-5 space-y-6 border-t border-[#1e2025] pt-5">
             <McpConsoleCard />
 
-            <section className="rounded-2xl border border-[#202738] bg-[#0C0F17] p-4 sm:p-5">
+            <section className="rounded-2xl bg-[#17181c] p-4 sm:p-5">
               <h2 className="text-sm font-semibold text-white">Solana wallet PnL audit</h2>
-              <p className="mt-1 text-xs text-[#8E98AD]">
+              <p className="mt-1 text-xs text-[#8a919e]">
                 Verify realized and unrealized performance via CoinGecko Analyst /onchain/wallets/&#123;addr&#125;/pnl.
               </p>
 
@@ -924,39 +924,39 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                   value={walletInput}
                   onChange={(e) => setWalletInput(e.target.value)}
                   placeholder="Paste a Solana wallet address"
-                  className="min-h-[42px] w-full min-w-0 rounded-xl border border-[#202738] bg-[#121620] px-3 py-2 font-data text-xs text-white placeholder:text-[#8E98AD] focus:border-[#14F195]"
+                  className="min-h-[42px] w-full min-w-0 rounded-xl bg-[#111215] px-3 py-2 font-data text-xs text-white placeholder:text-[#8a919e]"
                 />
                 <button
                   type="submit"
                   disabled={loadingWallet || !walletInput.trim()}
-                  className="min-h-[42px] shrink-0 rounded-xl bg-[#14F195] px-4 py-2 text-xs font-semibold text-[#08090D] hover:bg-[#2BF5A1] disabled:opacity-50"
+                  className="min-h-[42px] shrink-0 rounded-xl bg-[#14F195] px-4 py-2 text-xs font-semibold text-[#0a0b0d] hover:bg-[#2BF5A1] disabled:opacity-50"
                 >
-                  {loadingWallet ? "Auditing..." : "Audit wallet"}
+                  {loadingWallet ?"Auditing..." :"Audit wallet"}
                 </button>
               </form>
 
               {walletError && (
-                <div role="alert" className="mt-3 rounded-xl border border-[#F43F5E]/35 bg-[#2A1219] p-3 text-xs text-[#FDA4AF]">
+                <div role="alert" className="mt-3 rounded-xl /35 bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]">
                   {walletError}
                 </div>
               )}
 
               {walletData && (
                 <dl className="mt-4 grid grid-cols-3 gap-3 font-data text-xs">
-                  <div className="rounded-xl border border-[#202738] bg-[#121620] p-3">
-                    <dt className="text-[#8E98AD]">Realized PnL</dt>
+                  <div className="rounded-xl bg-[#111215] p-3">
+                    <dt className="text-[#8a919e]">Realized PnL</dt>
                     <dd className="mt-1 font-semibold text-white">
                       {fmtUsd(walletData.wallet.solana_realized_pnl_usd, true)}
                     </dd>
                   </div>
-                  <div className="rounded-xl border border-[#202738] bg-[#121620] p-3">
-                    <dt className="text-[#8E98AD]">Unrealized PnL</dt>
+                  <div className="rounded-xl bg-[#111215] p-3">
+                    <dt className="text-[#8a919e]">Unrealized PnL</dt>
                     <dd className="mt-1 font-semibold text-white">
                       {fmtUsd(walletData.wallet.solana_unrealized_pnl_usd, true)}
                     </dd>
                   </div>
-                  <div className="rounded-xl border border-[#202738] bg-[#121620] p-3">
-                    <dt className="text-[#8E98AD]">Tokens Traded</dt>
+                  <div className="rounded-xl bg-[#111215] p-3">
+                    <dt className="text-[#8a919e]">Tokens Traded</dt>
                     <dd className="mt-1 font-semibold text-white">
                       {walletData.wallet.solana_tokens.toLocaleString()}
                     </dd>
@@ -973,10 +973,10 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
 
 function DimensionBreakdown({ cand }: { cand: RadarCandidate }) {
   return (
-    <div className="mt-3 space-y-3 rounded-2xl border border-[#202738] bg-[#08090D] p-3.5 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E98AD]">
+    <div className="mt-3 space-y-3 rounded-2xl bg-[#0a0b0d] p-3.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8a919e]">
         <span>
-          Source: <strong className="text-[#CBD5E1]">{cand.source}</strong> ({cand.source_endpoint})
+          Source: <strong className="text-[#c9cdd4]">{cand.source}</strong> ({cand.source_endpoint})
         </span>
         <span className="font-data">
           Last updated: {fmtTimestamp(cand.last_updated_at)} · Freshness: {cand.freshness_status}
@@ -987,7 +987,7 @@ function DimensionBreakdown({ cand }: { cand: RadarCandidate }) {
         {cand.dimensions.map((dim) => (
           <div
             key={dim.dimension}
-            className="rounded-xl border border-[#202738] bg-[#121620] p-2.5"
+            className="rounded-xl bg-[#111215] p-2.5"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-white">
@@ -996,25 +996,25 @@ function DimensionBreakdown({ cand }: { cand: RadarCandidate }) {
               <span
                 className={`font-data text-[11px] font-semibold ${
                   !dim.data_available
-                    ? "text-[#FCD34D]"
+                    ?"text-[#F59E0B]"
                     : dim.raw_score >= 70
-                    ? "text-[#14F195]"
+                    ?"text-[#14F195]"
                     : dim.raw_score >= 40
-                    ? "text-[#CBD5E1]"
-                    : "text-[#FDA4AF]"
+                    ?"text-[#c9cdd4]"
+                    :"text-[#FF5C7A]"
                 }`}
               >
-                {dim.data_available ? `${dim.raw_score}/100` : "Unavailable (0)"}
+                {dim.data_available ? `${dim.raw_score}/100`:"Unavailable (0)"}
               </span>
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-[#8E98AD]">{dim.rationale}</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-[#8a919e]">{dim.rationale}</p>
           </div>
         ))}
       </div>
 
       {cand.data_missing_sources.length > 0 && (
-        <div className="rounded-xl border border-[#F59E0B]/35 bg-[#271E0F]/60 px-3 py-2 text-[11px] text-[#FCD34D]">
-          Unavailable feeds (never scored positive): {cand.data_missing_sources.join(", ")}
+        <div className="rounded-xl /35 bg-[#F59E0B]/[0.08] px-3 py-2 text-[11px] text-[#F59E0B]">
+          Unavailable feeds (never scored positive): {cand.data_missing_sources.join(",")}
         </div>
       )}
     </div>
