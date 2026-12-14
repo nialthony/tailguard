@@ -18,10 +18,10 @@ import {
 const SAMPLE_SOLANA_WALLET ="AgmLJBMDCqWynYnQiPCuj9ewsNNsBJXyzoUhD9LJzN51";
 
 const VERDICT_STYLE: Record<Verdict, string> = {
-  ALLOW:"/30 bg-[#14F195]/10 text-[#14F195]",
-  CAUTION:"/35 bg-[#F59E0B]/10 text-[#F59E0B]",
-  BLOCK:"/35 bg-[#FF5C7A]/10 text-[#FF5C7A]",
-  UNKNOWN:"/40 bg-[#F59E0B]/10 text-[#F59E0B]",
+  ALLOW:"bg-[#14F195]/10 text-[#14F195]",
+  CAUTION:"bg-[#F59E0B]/10 text-[#F59E0B]",
+  BLOCK:"bg-[#FF5C7A]/10 text-[#FF5C7A]",
+  UNKNOWN:"bg-[#F59E0B]/10 text-[#F59E0B]",
 };
 
 interface ExploreTabProps {
@@ -285,7 +285,7 @@ export function RwaWalletTab({
           </div>
 
           {rwaError && (
-            <div className="mt-4 rounded-xl /35 bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]">
+            <div className="mt-4 rounded-xl bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]">
               {rwaError}
             </div>
           )}
@@ -308,7 +308,7 @@ export function RwaWalletTab({
                       </div>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-lg /30 bg-[#14F195]/10 px-2 py-0.5 font-data text-xs font-semibold text-[#14F195]">
+                  <span className="shrink-0 rounded-lg bg-[#14F195]/10 px-2 py-0.5 font-data text-xs font-semibold text-[#14F195]">
                     {row.stability_score}/100
                   </span>
                 </div>
@@ -460,7 +460,7 @@ export function RwaWalletTab({
           {walletError && (
             <div
               role="alert"
-              className="mt-4 rounded-xl /35 bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]"
+              className="mt-4 rounded-xl bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]"
             >
               {walletError}
             </div>

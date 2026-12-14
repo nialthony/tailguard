@@ -17,10 +17,10 @@ interface TokenPickerModalProps {
 }
 
 const VERDICT_PILL: Record<Verdict, string> = {
-  ALLOW:"bg-[#14F195]/10 text-[#14F195] /30",
-  CAUTION:"bg-[#F59E0B]/10 text-[#F59E0B] /35",
-  BLOCK:"bg-[#FF5C7A]/10 text-[#FF5C7A] /35",
-  UNKNOWN:"bg-[#F59E0B]/10 text-[#F59E0B] /40",
+  ALLOW:"bg-[#14F195]/10 text-[#14F195]",
+  CAUTION:"bg-[#F59E0B]/10 text-[#F59E0B]",
+  BLOCK:"bg-[#FF5C7A]/10 text-[#FF5C7A]",
+  UNKNOWN:"bg-[#F59E0B]/10 text-[#F59E0B]",
 };
 
 const QUICK_MINTS = [

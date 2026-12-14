@@ -627,14 +627,14 @@ class JudgeModeRunner:
             f"{', '.join(dossier.data_missing_sources) if dossier.data_missing_sources else 'none'}."
         )
         conclusion_summary = (
-            f"Deterministic assessment={assess_verdict} (severity {assess.severity.value if assess else dossier.risk_tier.value}, "
+            f"Deterministic assessment: {assess_verdict} (severity {assess.severity.value if assess else dossier.risk_tier.value}, "
             f"{len(dossier.flags)} finding(s): {assess.observed_risk_count if assess else 0} observed risk, "
             f"{assess.warning_count if assess else 0} warning, {assess.unknown_count if assess else 0} unknown). "
-            f"AI grounding={'PASSED' if audit.passed else 'OVERRIDDEN'} ({audit.grounding_score}/100)."
+            f"AI grounding: {'PASSED' if audit.passed else 'OVERRIDDEN'} ({audit.grounding_score}/100)."
         )
         policy_enforced_summary = (
-            f"PolicyGate={sim.policy_decision.action}, TradeRiskSimulator={sim.outcome.value}, "
-            f"execution_preparation_allowed={sim.execution_preparation_allowed}."
+            f"PolicyGate: {sim.policy_decision.action}, Trade Risk Simulator: {sim.outcome.value}, "
+            f"execution preparation: {'allowed' if sim.execution_preparation_allowed else 'blocked'}."
             + (f" Enforcement reasons: {'; '.join(sim.reasons[:2])}" if sim.reasons else "")
         )
         action_outcome_summary = (

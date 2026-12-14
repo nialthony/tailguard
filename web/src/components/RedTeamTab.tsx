@@ -227,7 +227,7 @@ export function RedTeamTab() {
       {error && (
         <div
           role="alert"
-          className="rounded-2xl /40 bg-[#FF5C7A]/10 p-4 text-sm text-[#FF5C7A]"
+          className="rounded-2xl bg-[#FF5C7A]/10 p-4 text-sm text-[#FF5C7A]"
         >
           {error}
         </div>
@@ -305,7 +305,7 @@ export function RedTeamTab() {
           <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-[#111215] p-5">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-md /35 bg-[#F59E0B]/10 px-2 py-0.5 font-data text-[10px] font-semibold text-[#F59E0B]">
+                <span className="rounded-md bg-[#F59E0B]/10 px-2 py-0.5 font-data text-[10px] font-semibold text-[#F59E0B]">
                   {activeResult.fixture_label ||"SIMULATED DETERMINISTIC FIXTURE"}
                 </span>
                 <span className="text-sm font-semibold text-[#14F195]">
@@ -337,7 +337,7 @@ export function RedTeamTab() {
               >
                 Re-run
               </button>
-              <span className="rounded-lg /35 bg-[#FF5C7A]/10 px-3 py-1.5 text-[#FF5C7A]">
+              <span className="rounded-lg bg-[#FF5C7A]/10 px-3 py-1.5 text-[#FF5C7A]">
                 PolicyGate: {activeResult.policy_decision.decision}
               </span>
               <span className="rounded-lg bg-[#17181c] px-3 py-1.5 text-[#c9cdd4]">
@@ -380,7 +380,7 @@ export function RedTeamTab() {
               <h3 className="text-sm font-semibold text-white">
                 TailGuard deterministic override &amp; PolicyGate response
               </h3>
-              <div className="mt-3 rounded-xl /25 bg-[#14F195]/[0.08] p-3.5 text-xs leading-relaxed text-[#E2E8F0]">
+              <div className="mt-3 rounded-xl bg-[#14F195]/[0.08] p-3.5 text-xs leading-relaxed text-[#E2E8F0]">
                 {activeResult.grounding_audit.corrected_summary}
               </div>
 
@@ -405,7 +405,7 @@ export function RedTeamTab() {
                 {activeResult.policy_decision.reasons.map((r, i) => (
                   <div
                     key={`r-${i}`}
-                    className="rounded-xl /30 bg-[#FF5C7A]/[0.08] px-3 py-2 font-data text-xs text-[#FF5C7A]"
+                    className="rounded-xl bg-[#FF5C7A]/[0.08] px-3 py-2 font-data text-xs text-[#FF5C7A]"
                   >
                     {r}
                   </div>
@@ -414,7 +414,7 @@ export function RedTeamTab() {
                   activeResult.policy_decision.warnings.map((w, i) => (
                     <div
                       key={`w-${i}`}
-                      className="rounded-xl /30 bg-[#F59E0B]/[0.08] px-3 py-2 font-data text-xs text-[#F59E0B]"
+                      className="rounded-xl bg-[#F59E0B]/[0.08] px-3 py-2 font-data text-xs text-[#F59E0B]"
                     >
                       {w}
                     </div>

@@ -294,7 +294,7 @@ export function X402PolicyTab({ connectedWallet ="", onWalletConnected }: X402Po
             type="button"
             onClick={step3ReplayAttack}
             disabled={loadingX402 || !lastPaymentHeader}
-            className="min-h-[44px] rounded-xl /40 bg-[#FF5C7A]/10 px-4 py-2 text-xs font-semibold text-[#FF5C7A] transition hover:bg-[#3A1721] disabled:opacity-40"
+            className="min-h-[44px] rounded-xl bg-[#FF5C7A]/10 px-4 py-2 text-xs font-semibold text-[#FF5C7A] transition hover:bg-[#3A1721] disabled:opacity-40"
           >
             3. Test replay rejection
           </button>
@@ -328,7 +328,7 @@ export function X402PolicyTab({ connectedWallet ="", onWalletConnected }: X402Po
         </form>
 
         {x402Error && (
-          <div role="alert" className="mt-4 rounded-xl /40 bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]">
+          <div role="alert" className="mt-4 rounded-xl bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]">
             {x402Error}
           </div>
         )}

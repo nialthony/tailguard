@@ -265,7 +265,7 @@ export function RiskSimulatorPanel({
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl /40 bg-[#FF5C7A]/10 p-3.5 text-xs text-[#FF5C7A]"
+            className="mt-4 rounded-2xl bg-[#FF5C7A]/10 p-3.5 text-xs text-[#FF5C7A]"
           >
             {error}
           </div>
@@ -389,7 +389,7 @@ export function RiskSimulatorPanel({
               {result.reasons.map((r, idx) => (
                 <div
                   key={`r-${idx}`}
-                  className="rounded-xl /35 bg-[#FF5C7A]/[0.08] px-3 py-2 font-data text-[11px] text-[#FF5C7A]"
+                  className="rounded-xl bg-[#FF5C7A]/[0.08] px-3 py-2 font-data text-[11px] text-[#FF5C7A]"
                 >
                   {r}
                 </div>
@@ -397,7 +397,7 @@ export function RiskSimulatorPanel({
               {result.warnings.map((w, idx) => (
                 <div
                   key={`w-${idx}`}
-                  className="rounded-xl /35 bg-[#F59E0B]/[0.08] px-3 py-2 text-[11px] text-[#F59E0B]"
+                  className="rounded-xl bg-[#F59E0B]/[0.08] px-3 py-2 text-[11px] text-[#F59E0B]"
                 >
                   {w}
                 </div>

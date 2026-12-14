@@ -192,7 +192,7 @@ export function WalletMenu({
           onDisconnect();
           onClose();
         }}
-        className="mt-3 min-h-[42px] w-full rounded-xl /40 bg-[#FF5C7A]/10 px-3 py-2 text-xs font-semibold text-[#FF5C7A] transition hover:bg-[#381620]"
+        className="mt-3 min-h-[42px] w-full rounded-xl bg-[#FF5C7A]/10 px-3 py-2 text-xs font-semibold text-[#FF5C7A] transition hover:bg-[#381620]"
       >
         Disconnect wallet
       </button>

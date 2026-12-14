@@ -200,7 +200,7 @@ export function WalletConnectModal({
         {error && (
           <div
             role="alert"
-            className="mt-3 rounded-xl /40 bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]"
+            className="mt-3 rounded-xl bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]"
           >
             {error}
           </div>

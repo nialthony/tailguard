@@ -800,7 +800,7 @@ export default function TailGuardApp() {
         {healthError && (
           <div
             role="alert"
-            className="mx-auto mb-5 flex flex-wrap items-center justify-between gap-3 max-w-6xl rounded-2xl /40 bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#F59E0B]"
+            className="mx-auto mb-5 flex flex-wrap items-center justify-between gap-3 max-w-6xl rounded-2xl bg-[#F59E0B]/10 px-4 py-3 text-xs text-[#F59E0B]"
           >
             <span>
               Backend API at <code className="font-data text-white">{API_BASE}</code> is unreachable. Live CoinGecko forensics and policy verification are unavailable until the backend responds.
@@ -811,7 +811,7 @@ export default function TailGuardApp() {
                 loadHealth();
                 loadFeed(false);
               }}
-              className="rounded-lg /50 bg-[#17181c] px-3 py-1 font-data text-[11px] font-semibold text-white"
+              className="rounded-lg bg-[#17181c] px-3 py-1 font-data text-[11px] font-semibold text-white"
             >
               Retry
             </button>
@@ -1311,7 +1311,7 @@ export default function TailGuardApp() {
                 {errorMsg && (
                   <div
                     role="alert"
-                    className="mt-3 rounded-xl /40 bg-[#FF5C7A]/10 px-3.5 py-2.5 text-xs text-[#FF5C7A]"
+                    className="mt-3 rounded-xl bg-[#FF5C7A]/10 px-3.5 py-2.5 text-xs text-[#FF5C7A]"
                   >
                     {errorMsg}
                   </div>
@@ -1322,8 +1322,8 @@ export default function TailGuardApp() {
                     ref={swapResultRef}
                     className={`mt-3 space-y-2.5 rounded-2xl p-3.5 text-xs ${
                       swapResult.approved
-                        ?"/30 bg-[#14F195]/[0.08] text-[#E2E8F0]"
-                        :"/40 bg-[#FF5C7A]/10 text-[#FF5C7A]"
+                        ?"bg-[#14F195]/[0.08] text-[#E2E8F0]"
+                        :"bg-[#FF5C7A]/10 text-[#FF5C7A]"
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 font-data font-semibold">
@@ -2011,7 +2011,7 @@ export default function TailGuardApp() {
 
                           {/* Sell-Only Top Traders (Transparent Scope) */}
                           {d.insider_dumpers.length > 0 && (
-                            <div className="mt-4 rounded-2xl /35 bg-[#FF5C7A]/[0.08] p-4">
+                            <div className="mt-4 rounded-2xl bg-[#FF5C7A]/[0.08] p-4">
                               <h3 className="text-xs font-semibold text-[#FF5C7A]">
                                 Sell-only top traders (no DEX buys indexed in CoinGecko /top_traders)
                               </h3>

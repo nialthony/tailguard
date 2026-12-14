@@ -121,7 +121,7 @@ export function HistoricalTimelineCard({
       {error && (
         <div
           role="alert"
-          className="mt-3 rounded-xl /35 bg-[#FF5C7A]/10 px-3 py-2 text-xs text-[#FF5C7A]"
+          className="mt-3 rounded-xl bg-[#FF5C7A]/10 px-3 py-2 text-xs text-[#FF5C7A]"
         >
           {error}
         </div>
@@ -203,7 +203,7 @@ export function HistoricalTimelineCard({
               {timeline.verdict_transitions.map((t, idx) => (
                 <div
                   key={`${t.at_timestamp}-${idx}`}
-                  className="rounded-xl /35 bg-[#F59E0B]/[0.08] px-3.5 py-2.5 text-xs"
+                  className="rounded-xl bg-[#F59E0B]/[0.08] px-3.5 py-2.5 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 font-data">
                     <span className="font-semibold text-white">

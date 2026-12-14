@@ -587,7 +587,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl /40 bg-[#FF5C7A]/10 p-3.5 text-xs text-[#FF5C7A]"
+            className="mt-4 rounded-2xl bg-[#FF5C7A]/10 p-3.5 text-xs text-[#FF5C7A]"
           >
             {error}
           </div>
@@ -612,7 +612,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
               <div
                 key={cand.token_address}
                 className={`rounded-2xl bg-[#17181c] p-3.5 transition ${
-                  isNew ?"/50" :""
+                  isNew ?"" :""
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -856,7 +856,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                 type="button"
                 onClick={handleLoadMore}
                 disabled={loadingMore || syncing}
-                className="min-h-[38px] rounded-xl /40 bg-[#14F195]/10 px-4 py-1.5 text-xs font-semibold text-[#14F195] transition disabled:opacity-50"
+                className="min-h-[38px] rounded-xl bg-[#14F195]/10 px-4 py-1.5 text-xs font-semibold text-[#14F195] transition disabled:opacity-50"
               >
                 {loadingMore
                   ? `Scanning CoinGecko page ${loadedPage + 1}...`
@@ -936,7 +936,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
               </form>
 
               {walletError && (
-                <div role="alert" className="mt-3 rounded-xl /35 bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]">
+                <div role="alert" className="mt-3 rounded-xl bg-[#FF5C7A]/10 p-3 text-xs text-[#FF5C7A]">
                   {walletError}
                 </div>
               )}
@@ -1013,7 +1013,7 @@ function DimensionBreakdown({ cand }: { cand: RadarCandidate }) {
       </div>
 
       {cand.data_missing_sources.length > 0 && (
-        <div className="rounded-xl /35 bg-[#F59E0B]/[0.08] px-3 py-2 text-[11px] text-[#F59E0B]">
+        <div className="rounded-xl bg-[#F59E0B]/[0.08] px-3 py-2 text-[11px] text-[#F59E0B]">
           Unavailable feeds (never scored positive): {cand.data_missing_sources.join(",")}
         </div>
       )}

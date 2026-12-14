@@ -251,7 +251,7 @@ export function AutonomousAgentTab({
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-2xl /40 bg-[#FF5C7A]/10 p-3.5 text-xs text-[#FF5C7A]"
+            className="mt-4 rounded-2xl bg-[#FF5C7A]/10 p-3.5 text-xs text-[#FF5C7A]"
           >
             {error}
           </div>
@@ -307,8 +307,8 @@ export function AutonomousAgentTab({
                 <span
                   className={`rounded px-2 py-0.5 font-data text-[10px] font-semibold ${
                     activeLog.ai_reasoning_summary.grounding_passed
-                      ?"/30 bg-[#14F195]/10 text-[#14F195]"
-                      :"/40 bg-[#FF5C7A]/10 text-[#FF5C7A]"
+                      ?"bg-[#14F195]/10 text-[#14F195]"
+                      :"bg-[#FF5C7A]/10 text-[#FF5C7A]"
                   }`}
                 >
                   Grounding {activeLog.ai_reasoning_summary.grounding_score}/100
@@ -375,7 +375,7 @@ export function AutonomousAgentTab({
                         type="button"
                         disabled={approvalBusy}
                         onClick={() => handleDecisionApproval(true, true)}
-                        className="min-h-[38px] rounded-xl /40 bg-[#14F195]/10 px-3 py-1.5 text-xs font-semibold text-[#14F195] hover:bg-[#14372B] disabled:opacity-50"
+                        className="min-h-[38px] rounded-xl bg-[#14F195]/10 px-3 py-1.5 text-xs font-semibold text-[#14F195] hover:bg-[#14372B] disabled:opacity-50"
                       >
                         Approve &amp; Sign Devnet Receipt
                       </button>
@@ -384,7 +384,7 @@ export function AutonomousAgentTab({
                       type="button"
                       disabled={approvalBusy}
                       onClick={() => handleDecisionApproval(false, false)}
-                      className="min-h-[38px] rounded-xl /40 bg-[#FF5C7A]/10 px-3 py-1.5 text-xs font-semibold text-[#FF5C7A] hover:bg-[#3A1721] disabled:opacity-50"
+                      className="min-h-[38px] rounded-xl bg-[#FF5C7A]/10 px-3 py-1.5 text-xs font-semibold text-[#FF5C7A] hover:bg-[#3A1721] disabled:opacity-50"
                     >
                       Reject Action
                     </button>
