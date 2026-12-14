@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from"react";
+import { useEffect, useRef, useState } from "react";
+import { animateDynamicItems } from "@/lib/gsapMotion";
 import {
   fmtTimestamp,
   fmtUsd,
@@ -59,6 +60,14 @@ export function RiskSimulatorPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TradeSimulationResult | null>(null);
+  const resultRef = useRef<HTMLElement>(null);
+
+  const simKey = result?.simulated_at ?? "";
+  useEffect(() => {
+    if (!simKey || !resultRef.current) return;
+    const ctx = animateDynamicItems(resultRef.current, "> div");
+    return () => ctx?.revert();
+  }, [simKey]);
 
   useEffect(() => {
     if (defaultMint) setMint(defaultMint);
@@ -274,6 +283,7 @@ export function RiskSimulatorPanel({
 
       {result && (
         <section
+          ref={resultRef}
           className={`min-w-0 space-y-4 rounded-2xl bg-[#111215] p-4 sm:p-6 ${OUTCOME_STYLE[result.outcome].border}`}
         >
           {/* Outcome Header */}

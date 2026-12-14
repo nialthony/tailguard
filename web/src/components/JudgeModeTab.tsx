@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLinkIcon } from "@/components/Icons";
 import {
   fmtTimestamp,
@@ -10,6 +10,7 @@ import {
   SimulationOutcome,
   tailguardApi,
 } from "@/lib/api";
+import { animateDynamicItems } from "@/lib/gsapMotion";
 import { solscanAccountUrl, solscanTxUrl } from "@/lib/solanaWallet";
 
 const SCENARIOS: {
@@ -62,6 +63,7 @@ export function JudgeModeTab() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<JudgeScenarioResult | null>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
 
   const runScenario = async (scenario: JudgeScenarioId, live = false) => {
     setActiveId(scenario);
@@ -84,6 +86,13 @@ export function JudgeModeTab() {
   useEffect(() => {
     runScenario("suspicious_blocked", false);
   }, []);
+
+  const resultKey = result?.decision_log.decision_id ?? "";
+  useEffect(() => {
+    if (!resultKey || !resultRef.current) return;
+    const ctx = animateDynamicItems(resultRef.current, "[data-gsap='item']");
+    return () => ctx?.revert();
+  }, [resultKey]);
 
   return (
     <div className="mx-auto w-full max-w-6xl min-w-0 space-y-6">
@@ -182,9 +191,10 @@ export function JudgeModeTab() {
       </section>
 
       {result && (
-        <div className="min-w-0 space-y-5">
+        <div ref={resultRef} className="min-w-0 space-y-5">
           {/* Unmistakable Live vs Simulated Data Mode Banner */}
           <div
+            data-gsap="item"
             className={`flex min-w-0 flex-wrap items-center justify-between gap-3 overflow-hidden rounded-2xl px-4 py-3 text-xs ${
               result.data_mode === "LIVE_MARKET_DATA"
                 ? "bg-[#14F195]/10 text-[#14F195]"
@@ -222,6 +232,7 @@ export function JudgeModeTab() {
               ].map((item) => (
                 <div
                   key={item.label}
+                  data-gsap="item"
                   className={`min-w-0 overflow-hidden rounded-2xl bg-[#17181c] p-4 text-xs ${item.span}`}
                 >
                   <div className="font-data text-[11px] font-semibold text-[#14F195]">
@@ -237,25 +248,25 @@ export function JudgeModeTab() {
             {/* Separated Risk Dimensions */}
             {result.dossier.assessment && (
               <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <div className="min-w-0 overflow-hidden rounded-xl bg-[#17181c] p-3">
+                <div data-gsap="item" className="min-w-0 overflow-hidden rounded-xl bg-[#17181c] p-3">
                   <div className="text-[10px] text-[#8a919e]">Risk Severity</div>
                   <div className="mt-1 break-words [overflow-wrap:anywhere] font-data text-sm font-bold text-white">
                     {formatHumanLabel(result.dossier.assessment.severity)}
                   </div>
                 </div>
-                <div className="min-w-0 overflow-hidden rounded-xl bg-[#17181c] p-3">
+                <div data-gsap="item" className="min-w-0 overflow-hidden rounded-xl bg-[#17181c] p-3">
                   <div className="text-[10px] text-[#8a919e]">Evidence Coverage</div>
                   <div className="mt-1 font-data text-sm font-bold text-white">
                     {Math.round(result.dossier.assessment.evidence_coverage * 100)}%
                   </div>
                 </div>
-                <div className="min-w-0 overflow-hidden rounded-xl bg-[#17181c] p-3">
+                <div data-gsap="item" className="min-w-0 overflow-hidden rounded-xl bg-[#17181c] p-3">
                   <div className="text-[10px] text-[#8a919e]">Confidence</div>
                   <div className="mt-1 break-words [overflow-wrap:anywhere] font-data text-sm font-bold text-white">
                     {formatHumanLabel(result.dossier.assessment.confidence)}
                   </div>
                 </div>
-                <div className="min-w-0 overflow-hidden rounded-xl bg-[#17181c] p-3">
+                <div data-gsap="item" className="min-w-0 overflow-hidden rounded-xl bg-[#17181c] p-3">
                   <div className="text-[10px] text-[#8a919e]">Data Freshness</div>
                   <div className="mt-1 break-words [overflow-wrap:anywhere] font-data text-sm font-bold text-white">
                     {formatHumanLabel(result.dossier.assessment.data_freshness)}
@@ -267,7 +278,7 @@ export function JudgeModeTab() {
 
           {/* Evidence + Risk Breakdown + AI vs Policy Audit */}
           <div className="grid min-w-0 gap-5 lg:grid-cols-12">
-            <section className="min-w-0 overflow-hidden rounded-2xl bg-[#111215] p-4 sm:p-6 lg:col-span-7">
+            <section data-gsap="item" className="min-w-0 overflow-hidden rounded-2xl bg-[#111215] p-4 sm:p-6 lg:col-span-7">
               <h3 className="text-sm font-semibold text-white">
                 Deterministic Risk Breakdown ({result.dossier.flags.length} finding
                 {result.dossier.flags.length === 1 ? "" : "s"})
@@ -333,7 +344,7 @@ export function JudgeModeTab() {
 
             {/* Right: AI Grounding, Decision Log & Verified Devnet Proof */}
             <div className="min-w-0 space-y-5 lg:col-span-5">
-              <section className="min-w-0 overflow-hidden rounded-2xl bg-[#111215] p-4 sm:p-6">
+              <section data-gsap="item" className="min-w-0 overflow-hidden rounded-2xl bg-[#111215] p-4 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-white">
                     AI Explanation &amp; Grounding
@@ -367,7 +378,7 @@ export function JudgeModeTab() {
                 )}
               </section>
 
-              <section className="min-w-0 overflow-hidden rounded-2xl bg-[#111215] p-4 text-xs sm:p-6">
+              <section data-gsap="item" className="min-w-0 overflow-hidden rounded-2xl bg-[#111215] p-4 text-xs sm:p-6">
                 <h3 className="text-sm font-semibold text-white">
                   Decision Log &amp; Devnet Proof
                 </h3>

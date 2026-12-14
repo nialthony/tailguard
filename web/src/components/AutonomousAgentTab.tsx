@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from"react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { animateDynamicItems } from "@/lib/gsapMotion";
 import { ExternalLinkIcon, RefreshIcon } from"@/components/Icons";
 import {
   AgentDecisionLog,
@@ -48,6 +49,14 @@ export function AutonomousAgentTab({
   const [error, setError] = useState<string | null>(null);
   const [activeLog, setActiveLog] = useState<AgentDecisionLog | null>(null);
   const [history, setHistory] = useState<AgentDecisionLog[]>([]);
+  const activeLogRef = useRef<HTMLElement>(null);
+
+  const activeDecisionId = activeLog?.decision_id ?? "";
+  useEffect(() => {
+    if (!activeDecisionId || !activeLogRef.current) return;
+    const ctx = animateDynamicItems(activeLogRef.current, "> div");
+    return () => ctx?.revert();
+  }, [activeDecisionId]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [reviewerNote, setReviewerNote] = useState("");
 
@@ -260,7 +269,7 @@ export function AutonomousAgentTab({
 
       {/* Active Decision Log & 10-Stage Trace */}
       {activeLog && (
-        <section className="min-w-0 space-y-5 rounded-2xl bg-[#111215] p-4 sm:p-6">
+        <section ref={activeLogRef} className="min-w-0 space-y-5 rounded-2xl bg-[#111215] p-4 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2">

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from"react";
-import gsap from"gsap";
-import { CloseIcon, ExternalLinkIcon, RefreshIcon } from"@/components/Icons";
-import { AnchorPolicyState, shortAddr, tailguardApi } from"@/lib/api";
-import { solscanAccountUrl } from"@/lib/solanaWallet";
+import { useEffect, useRef, useState } from "react";
+import gsap from "gsap";
+import { CloseIcon, ExternalLinkIcon, RefreshIcon } from "@/components/Icons";
+import { AnchorPolicyState, shortAddr, tailguardApi } from "@/lib/api";
+import { solscanAccountUrl } from "@/lib/solanaWallet";
 
 interface WalletMenuProps {
   open: boolean;
@@ -34,13 +34,13 @@ export function WalletMenu({
 
   useEffect(() => {
     if (!open || !address) return;
-    tailguardApi.getAnchorPolicy(address).then(setPdaState).catch(() => {});
+    tailguardApi.getAnchorPolicy(address).then(setPdaState).catch(() => { });
   }, [open, address]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key ==="Escape") onClose();
+      if (e.key === "Escape") onClose();
     };
     const onPointerDown = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
@@ -51,14 +51,14 @@ export function WalletMenu({
     document.addEventListener("mousedown", onPointerDown);
 
     const prefersReduced =
-      typeof window !=="undefined" &&
+      typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!prefersReduced && panelRef.current) {
       const ctx = gsap.context(() => {
         gsap.fromTo(
           panelRef.current,
-          { opacity: 0, y: -6, scale: 0.98 },
-          { opacity: 1, y: 0, scale: 1, duration: 0.2, ease:"power3.out" }
+          { opacity: 0, y: -10, scale: 0.98 },
+          { opacity: 1, y: 0, scale: 1, duration: 0.46, ease: "power3.out", clearProps: "transform,opacity" }
         );
       });
       return () => {
@@ -77,7 +77,7 @@ export function WalletMenu({
   if (!open || !address) return null;
 
   const handleCopy = () => {
-    navigator.clipboard?.writeText(address).catch(() => {});
+    navigator.clipboard?.writeText(address).catch(() => { });
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
@@ -104,7 +104,7 @@ export function WalletMenu({
     >
       <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="text-xs font-semibold text-white">{walletName ||"Solana Wallet"}</div>
+          <div className="text-xs font-semibold text-white">{walletName || "Solana Wallet"}</div>
           <div className="font-data text-[11px] text-[#14F195]">Solana Devnet connected</div>
         </div>
         <div className="flex items-center gap-1">
@@ -114,7 +114,7 @@ export function WalletMenu({
             aria-label="Refresh Devnet balance and PDA status"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-[#8a919e] hover:bg-[#282b31] hover:text-white"
           >
-            <RefreshIcon className={`h-3.5 w-3.5 ${refreshing ?"animate-spin" :""}`} />
+            <RefreshIcon className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
           </button>
           <button
             type="button"
@@ -131,7 +131,7 @@ export function WalletMenu({
       <div className="mt-3 rounded-xl bg-[#17181c] p-3">
         <div className="text-[11px] text-[#8a919e]">Devnet balance</div>
         <div className="mt-0.5 font-data text-lg font-semibold text-white">
-          {solBalance !== null ? `${solBalance.toFixed(4)} SOL`:"Loading..."}
+          {solBalance !== null ? `${solBalance.toFixed(4)} SOL` : "Loading..."}
         </div>
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#1e2025] pt-2">
           <span className="font-data text-xs text-[#c9cdd4]">{shortAddr(address)}</span>
@@ -141,10 +141,10 @@ export function WalletMenu({
               onClick={handleCopy}
               className="rounded-lg bg-[#111215] px-2 py-1 font-data text-[11px] text-[#c9cdd4] hover:text-[#14F195]"
             >
-              {copied ?"Copied" :"Copy"}
+              {copied ? "Copied" : "Copy"}
             </button>
             <a
-              href={solscanAccountUrl(address,"devnet")}
+              href={solscanAccountUrl(address, "devnet")}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 font-data text-[11px] text-[#14F195] hover:underline"
@@ -161,11 +161,10 @@ export function WalletMenu({
         <div className="flex items-center justify-between">
           <span className="text-[#8a919e]">Anchor Policy PDA</span>
           <span
-            className={`font-data text-[11px] font-semibold ${
-              pdaState?.onchain_exists ?"text-[#14F195]" :"text-[#F59E0B]"
-            }`}
+            className={`font-data text-[11px] font-semibold ${pdaState?.onchain_exists ? "text-[#14F195]" : "text-[#F59E0B]"
+              }`}
           >
-            {pdaState?.onchain_exists ?"Initialized" :"Not initialized"}
+            {pdaState?.onchain_exists ? "Initialized" : "Not initialized"}
           </span>
         </div>
         {pdaState?.onchain_exists && (

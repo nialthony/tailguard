@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from"react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { animateDynamicItems } from "@/lib/gsapMotion";
 import { ChevronDownIcon, ExternalLinkIcon, RefreshIcon } from"@/components/Icons";
 import { McpConsoleCard } from"@/components/McpConsoleCard";
 import { TokenAvatar } from"@/components/TokenAvatar";
@@ -116,6 +117,13 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedPool, setExpandedPool] = useState<string | null>(null);
+  const listWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (initialLoading || !listWrapRef.current) return;
+    const ctx = animateDynamicItems(listWrapRef.current, "[data-gsap='radar-item']");
+    return () => ctx?.revert();
+  }, [activeFilter, initialLoading]);
 
   // Secondary research tools (CoinGecko MCP + Wallet PnL) kept collapsible
   const [showTools, setShowTools] = useState(false);
@@ -593,6 +601,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
           </div>
         )}
 
+        <div ref={listWrapRef}>
         {/* Mobile Stacked Cards (< md) */}
         <div className="mt-4 space-y-3 md:hidden">
           {candidates.map((cand) => {
@@ -611,9 +620,8 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
             return (
               <div
                 key={cand.token_address}
-                className={`rounded-2xl bg-[#17181c] p-3.5 transition ${
-                  isNew ?"" :""
-                }`}
+                data-gsap="radar-item"
+                className="rounded-2xl bg-[#17181c] p-3.5 transition"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -736,8 +744,9 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
                 return (
                   <Fragment key={cand.token_address}>
                     <tr
+                      data-gsap="radar-item"
                       className={`transition hover:bg-[#282b31]/50 ${
-                        isNew ?"bg-[#14F195]/10/25" :""
+                        isNew ? "bg-[#14F195]/[0.06]" : ""
                       }`}
                     >
                       <td className="py-3.5 pr-3">
@@ -839,6 +848,7 @@ export function IntelligenceRadarTab({ onSelectForInvestigation }: IntelligenceR
               )}
             </tbody>
           </table>
+        </div>
         </div>
 
         {/* Multi-Page Expansion Controls */}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from"react";
+import { useEffect, useRef, useState } from "react";
+import { animateDynamicItems } from "@/lib/gsapMotion";
 import {
   AdversarialResult,
   RedTeamScenarioMeta,
@@ -78,6 +79,13 @@ export function RedTeamTab() {
   const [resultsById, setResultsById] = useState<Record<string, AdversarialResult>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const resultWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!selectedId || !resultWrapRef.current) return;
+    const ctx = animateDynamicItems(resultWrapRef.current, "> div");
+    return () => ctx?.revert();
+  }, [selectedId, resultsById]);
 
   useEffect(() => {
     let active = true;
@@ -301,7 +309,7 @@ export function RedTeamTab() {
       )}
 
       {activeResult && (
-        <div className="space-y-4">
+        <div ref={resultWrapRef} className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-[#111215] p-5">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">

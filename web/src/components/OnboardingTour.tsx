@@ -126,8 +126,8 @@ export function OnboardingTour({
     const ctx = gsap.context(() => {
       gsap.fromTo(
         panelRef.current,
-        { opacity: 0, y: 14 },
-        { opacity: 1, y: 0, duration: 0.28, ease: "power2.out" }
+        { opacity: 0, y: 20, scale: 0.985 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.62, ease: "power3.out", clearProps: "transform,opacity" }
       );
     });
     return () => ctx.revert();

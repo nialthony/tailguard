@@ -47,8 +47,8 @@ export function WalletConnectModal({
       const ctx = gsap.context(() => {
         gsap.fromTo(
           dialogRef.current,
-          { opacity: 0, y: 10, scale: 0.97 },
-          { opacity: 1, y: 0, scale: 1, duration: 0.22, ease:"power3.out" }
+          { opacity: 0, y: 18, scale: 0.975 },
+          { opacity: 1, y: 0, scale: 1, duration: 0.54, ease: "power3.out", clearProps: "transform,opacity" }
         );
       });
       return () => {
