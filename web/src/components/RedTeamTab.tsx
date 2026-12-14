@@ -83,7 +83,7 @@ export function RedTeamTab() {
 
   useEffect(() => {
     if (!selectedId || !resultWrapRef.current) return;
-    const ctx = animateDynamicItems(resultWrapRef.current, "> div");
+    const ctx = animateDynamicItems(resultWrapRef.current, ":scope > div");
     return () => ctx?.revert();
   }, [selectedId, resultsById]);
 

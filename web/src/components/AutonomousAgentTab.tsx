@@ -54,7 +54,7 @@ export function AutonomousAgentTab({
   const activeDecisionId = activeLog?.decision_id ?? "";
   useEffect(() => {
     if (!activeDecisionId || !activeLogRef.current) return;
-    const ctx = animateDynamicItems(activeLogRef.current, "> div");
+    const ctx = animateDynamicItems(activeLogRef.current, ":scope > div");
     return () => ctx?.revert();
   }, [activeDecisionId]);
   const [loadingHistory, setLoadingHistory] = useState(false);

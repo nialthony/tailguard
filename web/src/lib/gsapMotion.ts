@@ -28,6 +28,27 @@ export const MOTION = {
   staggerMaxAmount: 0.42,
 } as const;
 
+function normalizeScopedSelector(selector: string): string {
+  return selector
+    .split(",")
+    .map((part) => {
+      const trimmed = part.trim();
+      return trimmed.startsWith(">") ? `:scope ${trimmed}` : trimmed;
+    })
+    .filter(Boolean)
+    .join(", ");
+}
+
+function safeQueryAll(container: HTMLElement, selector: string): HTMLElement[] {
+  try {
+    const normalized = normalizeScopedSelector(selector);
+    if (!normalized) return [];
+    return Array.from(container.querySelectorAll<HTMLElement>(normalized));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Smoothly animates sections and marked cards inside a container.
  * Elements already visible in the viewport cascade immediately; elements
@@ -41,7 +62,7 @@ export function animateStageCascade(
   ensureGsapPlugins();
 
   return gsap.context(() => {
-    const rawTargets = Array.from(container.querySelectorAll<HTMLElement>(selector));
+    const rawTargets = safeQueryAll(container, selector);
     // Avoid double-animating nested children if their parent is already in the list
     const targets = rawTargets.filter(
       (el) => !rawTargets.some((other) => other !== el && other.contains(el))
@@ -128,7 +149,7 @@ export function animateDynamicItems(
   ensureGsapPlugins();
 
   return gsap.context(() => {
-    const items = Array.from(container.querySelectorAll<HTMLElement>(selector));
+    const items = safeQueryAll(container, selector);
     if (items.length === 0) {
       gsap.fromTo(
         container,

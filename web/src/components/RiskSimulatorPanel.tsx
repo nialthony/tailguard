@@ -65,7 +65,7 @@ export function RiskSimulatorPanel({
   const simKey = result?.simulated_at ?? "";
   useEffect(() => {
     if (!simKey || !resultRef.current) return;
-    const ctx = animateDynamicItems(resultRef.current, "> div");
+    const ctx = animateDynamicItems(resultRef.current, ":scope > div");
     return () => ctx?.revert();
   }, [simKey]);
 

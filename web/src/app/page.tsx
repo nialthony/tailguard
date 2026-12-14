@@ -327,7 +327,7 @@ export default function TailGuardApp() {
   const activeTokenMint = selected?.dossier.token_address || "";
   useEffect(() => {
     if (!mounted || tab !== "swap" || !activeTokenMint || !forensicsStageRef.current) return;
-    const ctx = animateDynamicItems(forensicsStageRef.current, "> div, section");
+    const ctx = animateDynamicItems(forensicsStageRef.current, ":scope > div, section");
     return () => ctx?.revert();
   }, [mounted, tab, activeTokenMint]);
 
